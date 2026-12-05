@@ -1,0 +1,107 @@
+/* ==========================================================================
+   Shrinking Arena — Phase 1: Dark Arcade Layout & Responsive Canvas
+   ========================================================================== */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+:root {
+  --bg-outer: #050811;
+  --bg-inner: #0f172a;
+  --panel-bg: rgba(15, 23, 42, 0.85);
+  --panel-border: #1e293b;
+  --accent-cyan: #38bdf8;
+  --accent-blue: #3b82f6;
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
+  --status-ok: #34d399;
+  --status-error: #f87171;
+}
+
+html,
+body {
+  width: 100%;
+  min-height: 100vh;
+  background-color: var(--bg-outer);
+  background-image: radial-gradient(circle at 50% 45%, var(--bg-inner) 0%, var(--bg-outer) 78%);
+  color: var(--text-primary);
+  font-family: "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  overflow-x: hidden;
+}
+
+body {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+/* Single-screen centered game wrapper */
+.game-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  max-width: 900px;
+}
+
+/* Compact arcade header bar above the canvas */
+.game-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: min(94vw, max(240px, calc((100vh - 96px) * 1.5)), 900px);
+  padding: 8px 14px;
+  background-color: var(--panel-bg);
+  border: 1px solid var(--panel-border);
+  border-radius: 8px;
+}
+
+.game-title {
+  font-size: clamp(0.95rem, 1.8vw, 1.15rem);
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-primary);
+}
+
+.game-status {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: clamp(0.72rem, 1.3vw, 0.82rem);
+  color: var(--accent-cyan);
+  white-space: nowrap;
+}
+
+.game-status.is-ready {
+  color: var(--status-ok);
+}
+
+.game-status.is-error {
+  color: var(--status-error);
+}
+
+/* Responsive 900x600 (3:2 aspect ratio) canvas container */
+.canvas-frame {
+  width: min(94vw, max(240px, calc((100vh - 96px) * 1.5)), 900px);
+  aspect-ratio: 3 / 2;
+  background-color: #070b14;
+  border: 2px solid var(--panel-border);
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow:
+    0 22px 50px rgba(0, 0, 0, 0.75),
+    0 0 28px rgba(56, 189, 248, 0.12);
+}
+
+#gameCanvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
