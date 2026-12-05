@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shrinking Arena — Phase 10: Level 3 – Hazard Zone
+   Shrinking Arena — Phase 11: Level 4 – Survival Challenge
    ========================================================================== */
 
 *,
@@ -50,6 +50,8 @@
   --floor-danger-glow: rgba(154, 52, 18, 0.5);
   --safe-pad: #10b981;
   --safe-pad-glow: rgba(16, 185, 129, 0.5);
+  --health-pack: #22c55e;
+  --health-pack-glow: rgba(34, 197, 94, 0.7);
   --menu-bg: rgba(5, 8, 17, 0.92);
   --btn-bg: rgba(30, 41, 59, 0.7);
   --btn-hover: rgba(56, 189, 248, 0.15);
@@ -431,6 +433,7 @@ body {
   text-align: left;
   cursor: pointer;
   transition: border-color 0.18s ease, background-color 0.18s ease, transform 0.12s ease, box-shadow 0.18s ease;
+  position: relative;
 }
 
 .level-card:hover:not(:disabled) {
@@ -450,8 +453,6 @@ body {
   font-size: 0.8rem;
   opacity: 0.65;
 }
-
-.level-card { position: relative; }
 
 .level-card-number {
   font-family: "Cascadia Mono", "Consolas", monospace;
@@ -475,6 +476,9 @@ body {
 
 .level-card.is-hazard .level-card-number { color: #fb923c; }
 .level-card.is-hazard:hover:not(:disabled) { border-color: #fb923c; box-shadow: 0 0 16px rgba(251, 146, 60, 0.4); }
+
+.level-card.is-survival .level-card-number { color: #f43f5e; }
+.level-card.is-survival:hover:not(:disabled) { border-color: #f43f5e; box-shadow: 0 0 16px rgba(244, 63, 94, 0.4); }
 
 .screen-actions {
   display: flex;
@@ -735,6 +739,8 @@ body {
 .hud-item--level.is-high .hud-value { color: #fb923c; text-shadow: 0 0 12px rgba(251, 146, 60, 0.6); }
 .hud-item--level.is-hazard { border-color: rgba(251, 146, 60, 0.5); box-shadow: 0 0 12px rgba(251, 146, 60, 0.25); }
 .hud-item--level.is-hazard .hud-value { color: #fb923c; text-shadow: 0 0 12px rgba(251, 146, 60, 0.6); }
+.hud-item--level.is-survival { border-color: rgba(244, 63, 94, 0.5); box-shadow: 0 0 12px rgba(244, 63, 94, 0.25); }
+.hud-item--level.is-survival .hud-value { color: #f43f5e; text-shadow: 0 0 12px rgba(244, 63, 94, 0.6); }
 
 .hud-item--score.is-popping { border-color: var(--gold); box-shadow: 0 0 18px var(--gold-glow); }
 .hud-item--score.is-popping .hud-value { color: var(--gold); text-shadow: 0 0 14px var(--gold-glow); }
@@ -969,6 +975,7 @@ body {
 .score-popup--survival { color: #34d399; text-shadow: 0 0 12px rgba(52, 211, 153, 0.7), 0 2px 6px rgba(0, 0, 0, 0.8); }
 .score-popup--combo { color: #a855f7; text-shadow: 0 0 12px var(--combo-glow), 0 2px 6px rgba(0, 0, 0, 0.8); }
 .score-popup--level { color: var(--gold); text-shadow: 0 0 16px var(--gold-glow), 0 2px 6px rgba(0, 0, 0, 0.8); }
+.score-popup--health { color: #22c55e; text-shadow: 0 0 14px var(--health-pack-glow), 0 2px 6px rgba(0, 0, 0, 0.8); }
 
 @keyframes popupFloat {
   0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6); }
@@ -1103,6 +1110,31 @@ body {
   from { text-shadow: 0 0 18px var(--victory-glow); }
   to { text-shadow: 0 0 38px var(--victory-glow), 0 0 70px rgba(251, 191, 36, 0.4); }
 }
+
+/* HEALTH PACK HUD INDICATOR */
+.health-pack-indicator {
+  position: absolute;
+  top: 70px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  background: rgba(6, 12, 24, 0.85);
+  border: 1px solid rgba(34, 197, 94, 0.5);
+  border-radius: 8px;
+  color: #22c55e;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.4);
+  z-index: 7;
+  pointer-events: none;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+.health-pack-indicator.is-hidden { opacity: 0; visibility: hidden; }
 
 /* RESPONSIVE */
 @media (max-width: 640px) {
