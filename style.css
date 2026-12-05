@@ -1410,3 +1410,120 @@ body {
 .volume-slider {
   background: linear-gradient(90deg, rgba(167, 139, 250, 0.6), rgba(192, 132, 252, 0.4));
 }
+/* ==========================================================================
+   PHASE 16: VISUAL EFFECTS & ANIMATIONS
+   ========================================================================== */
+
+/* Level transition banner */
+.level-transition-banner {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 40;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+}
+
+.level-transition-banner.is-active {
+  opacity: 1;
+}
+
+.level-transition-banner__inner {
+  text-align: center;
+  transform: translateY(20px) scale(0.92);
+  opacity: 0;
+  transition: transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.4s ease;
+}
+
+.level-transition-banner.is-active .level-transition-banner__inner {
+  transform: translateY(0) scale(1);
+  opacity: 1;
+}
+
+.level-transition-banner__label {
+  font-size: 0.85rem;
+  letter-spacing: 0.4em;
+  text-transform: uppercase;
+  color: #7dd3fc;
+  margin-bottom: 0.5rem;
+}
+
+.level-transition-banner__title {
+  font-size: clamp(2rem, 5vw, 3.2rem);
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+  text-shadow: 0 0 24px rgba(56, 189, 248, 0.8), 0 0 48px rgba(56, 189, 248, 0.4);
+}
+
+.level-transition-banner__sub {
+  font-size: 1rem;
+  color: #94a3b8;
+  margin-top: 0.5rem;
+  letter-spacing: 0.12em;
+}
+
+/* Victory confetti canvas (overlay) */
+.victory-confetti-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: 5;
+}
+
+/* Slow-motion vignette on game over / victory */
+.cinematic-vignette {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 6;
+  background: radial-gradient(circle at center, transparent 30%, rgba(0, 0, 0, 0.55) 100%);
+  opacity: 0;
+  transition: opacity 0.6s ease;
+}
+
+.cinematic-vignette.is-active {
+  opacity: 1;
+}
+
+.cinematic-vignette--victory {
+  background: radial-gradient(circle at center, transparent 25%, rgba(251, 191, 36, 0.25) 100%);
+}
+
+.cinematic-vignette--defeat {
+  background: radial-gradient(circle at center, transparent 20%, rgba(220, 38, 38, 0.45) 100%);
+}
+
+/* Enhanced damage flash */
+.damage-flash.is-active {
+  animation: damagePulse 0.25s ease-out;
+}
+
+@keyframes damagePulse {
+  0% { opacity: 0; }
+  20% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+/* Reduced motion support */
+@media (prefers-reduced-motion: reduce) {
+  .level-transition-banner__inner,
+  .damage-flash.is-active {
+    animation: none !important;
+    transition: none !important;
+  }
+  .cinematic-vignette {
+    transition: none !important;
+  }
+}
+
+/* Performance hint for canvas */
+#gameCanvas {
+  contain: layout paint;
+  will-change: transform;
+}
