@@ -1,23 +1,25 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 6: HUD & Game State Tracking
+ * Shrinking Arena — Phase 7: Scoring & Reward System
  *
  * Phase 1: canvas / arena / loop.
  * Phase 2: menu / navigation / settings / pause.
  * Phase 3: character sprite, smooth movement, rotation, speed slider.
  * Phase 4: shrinking arena, danger zone, escalation, game over.
  * Phase 5: AABB collision, obstacles, hazards, health, invulnerability.
+ * Phase 6: state machine, centralized tracker, HUD, level-complete/victory.
  *
- * Phase 6 additions:
- *  - Formal finite state machine (MENU/PLAYING/PAUSED/LEVEL_COMPLETE/GAME_OVER/VICTORY)
- *  - Centralized gameState.score / timer / survival tracking
- *  - Level countdown timer with survival objective
- *  - Animated score counter (lerped display + pop animation)
- *  - Survival progress bar with status label
- *  - Shrink progress bar
- *  - LEVEL_COMPLETE and VICTORY screens with rewards
- *  - Every HUD readout is driven by the tracker — no direct DOM pokes from gameplay code
+ * Phase 7 additions:
+ *  - Continuous survival scoring (10/s) with floating popups
+ *  - Collectible gold orbs with combo multipliers (1× → 5×)
+ *  - Streak bar with decay; streaks raise multiplier
+ *  - Damage breaks combo, encouraging safe play
+ *  - localStorage-backed high scores (top 5) + new-record celebration
+ *  - Level-clear rewards broken into visible categories
+ *  - Duplicate-reward protection (collected-ID sets + scored-level guard)
+ *  - Leaderboard screen and menu high-score chip
+ *  - Popup layer on canvas-frame for animated "+N" feedback
  */
 
 /* ==========================================================================
@@ -64,13 +66,32 @@ const GAME_CONFIG = Object.freeze({
     cellSize: 64,
   }),
   scoring: Object.freeze({
-    // Phase 6: score constants
-    perSecond: 10,          // survival tick per second
-    healthBonus: 20,        // per point of health at level complete
-    timeBonusPerSecond: 15, // per second left on timer at level complete
-    levelClearBonus: 250,   // flat bonus on level clear
-    victoryBonus: 1500,     // flat bonus on victory
-    popThreshold: 40,       // score delta that triggers the pop animation
+    // Phase 6 base
+    perSecond: 10,
+    healthBonus: 20,
+    timeBonusPerSecond: 15,
+    levelClearBonus: 250,
+    victoryBonus: 1500,
+    popThreshold: 40,
+    // Phase 7 additions
+    orbBasePoints: 50,          // base per orb
+    orbComboStep: 0.5,          // +0.5× per orb in active streak
+    comboMaxMultiplier: 5,      // cap
+    streakWindowSeconds: 2.5,   // time between pickups before streak resets
+    streakDecayPerSecond: 1,    // streak units lost per second past window
+    streakMax: 10,              // hard cap on streak counter
+    streakBonusEvery: 5,        // every 5 streak = flat bonus
+    streakBonusPoints: 100,
+    // Popup display
+    survivalPopupInterval: 5,   // show +N popup every 5s of survival
+    popupLifetimeMs: 1100,
+  }),
+  pickups: Object.freeze({
+    count: 6,                   // orbs present in a level
+    size: 14,
+    radius: 7,
+    driftSpeed: 22,             // slow drift px/s
+    respawnOnCollect: false,
   }),
   colors: Object.freeze({
     bgCenter: "#0f172a",
@@ -98,11 +119,15 @@ const GAME_CONFIG = Object.freeze({
     obstacleHighlight: "#64748b",
     hazardFill: "rgba(249, 115, 22, 0.22)",
     hazardEdge: "rgba(249, 115, 22, 0.75)",
+    orbCore: "#fef3c7",
+    orbMid: "#fbbf24",
+    orbEdge: "#f59e0b",
+    orbGlow: "rgba(251, 191, 36, 0.7)",
   }),
 });
 
 /* ==========================================================================
-   LEVELS (Phase 6 adds timeLimitSeconds + par)
+   LEVELS
    ========================================================================== */
 
 const LEVELS = Object.freeze([
@@ -115,7 +140,7 @@ const LEVELS = Object.freeze([
 ]);
 
 /* ==========================================================================
-   PHASE 6: GAME STATE MACHINE
+   PHASE 6: STATE MACHINE (preserved)
    ========================================================================== */
 
 const GameStateEnum = Object.freeze({
@@ -143,22 +168,116 @@ const GameState = {
   },
 };
 
-/**
- * Centralized game session tracking. Single source of truth for HUD + logic.
- * The HUD never pokes its own DOM nodes except through renderHud(), which
- * reads only from tracker.
- */
+/* ==========================================================================
+   PHASE 7: HIGH SCORE STORAGE (localStorage)
+   ========================================================================== */
+
+const HighScoreStorage = {
+  KEY: "shrinking-arena-highscores-v1",
+  MAX_ENTRIES: 5,
+
+  load() {
+    try {
+      const raw = window.localStorage.getItem(this.KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      // Validate entries
+      return parsed
+        .filter((e) =>
+          e &&
+          typeof e.score === "number" &&
+          isFinite(e.score) &&
+          e.score >= 0
+        )
+        .map((e) => ({
+          score: Math.round(e.score),
+          level: Math.max(1, Math.min(LEVELS.length, Number(e.level) || 1)),
+          seconds: Math.max(0, Number(e.seconds) || 0),
+          date: typeof e.date === "string" ? e.date : new Date().toISOString(),
+        }))
+        .sort((a, b) => b.score - a.score)
+        .slice(0, this.MAX_ENTRIES);
+    } catch (e) {
+      return [];
+    }
+  },
+
+  save(entries) {
+    try {
+      const trimmed = entries
+        .slice()
+        .sort((a, b) => b.score - a.score)
+        .slice(0, this.MAX_ENTRIES);
+      window.localStorage.setItem(this.KEY, JSON.stringify(trimmed));
+      return trimmed;
+    } catch (e) {
+      return entries;
+    }
+  },
+
+  /**
+   * Submit a run. Returns { rank, entries, isNewRecord, isTopFive }.
+   * - rank: 1-based position if inserted into top N, else 0
+   * - isNewRecord: true if score is #1
+   * - isTopFive: true if inserted into top N
+   */
+  submit(entry) {
+    const cleaned = {
+      score: Math.round(Math.max(0, Number(entry.score) || 0)),
+      level: Math.max(1, Math.min(LEVELS.length, Number(entry.level) || 1)),
+      seconds: Math.max(0, Number(entry.seconds) || 0),
+      date: new Date().toISOString(),
+    };
+
+    const existing = this.load();
+    const prevBest = existing.length > 0 ? existing[0].score : 0;
+    const isNewRecord = cleaned.score > prevBest;
+
+    const merged = existing.concat(cleaned).sort((a, b) => b.score - a.score);
+    const top = merged.slice(0, this.MAX_ENTRIES);
+    const idx = top.findIndex(
+      (e) => e.date === cleaned.date && e.score === cleaned.score
+    );
+    const rank = idx >= 0 ? idx + 1 : 0;
+
+    this.save(top);
+
+    return {
+      rank,
+      entries: top,
+      isNewRecord,
+      isTopFive: rank > 0,
+    };
+  },
+
+  clear() {
+    try {
+      window.localStorage.removeItem(this.KEY);
+    } catch (e) {}
+  },
+};
+
+/* ==========================================================================
+   PHASE 6/7: CENTRALIZED TRACKER
+   ========================================================================== */
+
 const tracker = {
   // Score
   score: 0,
-  displayScore: 0,          // smoothed toward `score` for animated readout
-  scorePopTimer: 0,         // >0 while the pop animation is active
+  displayScore: 0,
+  scorePopTimer: 0,
   lastScoreChangeAt: 0,
 
+  // Phase 7 scoring sub-totals (informational)
+  survivalScore: 0,
+  pickupScore: 0,
+  bonusScore: 0,
+
   // Time
-  elapsedSeconds: 0,        // cumulative since session start (survives levels)
-  levelElapsedSeconds: 0,   // seconds in current level
-  remainingSeconds: 0,      // countdown for current level
+  elapsedSeconds: 0,
+  levelElapsedSeconds: 0,
+  remainingSeconds: 0,
   levelDuration: 0,
 
   // Level
@@ -175,18 +294,33 @@ const tracker = {
   arenaStartHeight: GAME_CONFIG.arena.height,
   arenaWidth: GAME_CONFIG.arena.width,
   arenaHeight: GAME_CONFIG.arena.height,
-  shrinkProgress: 0,        // 0..1 (0 = full arena, 1 = at min)
+  shrinkProgress: 0,
 
-  // Survival status
-  survival: 0,              // 0..1
+  // Survival
+  survival: 0,
   survivalLabel: "Standby",
-  survivalTier: "safe",     // safe | warning | critical | dead
+  survivalTier: "safe",
 
   // FPS
   fps: 60,
 
-  // Session feedback
+  // Level rewards
   lastLevelBonus: 0,
+  lastBreakdown: { clear: 0, health: 0, time: 0 },
+
+  // Phase 7 combo / streak
+  comboMultiplier: 1,
+  streak: 0,
+  streakTimer: 0,          // seconds since last pickup
+  streakWindow: GAME_CONFIG.scoring.streakWindowSeconds,
+  survivalPopupTimer: 0,
+
+  // Duplicate-guard
+  scoredLevels: new Set(), // level IDs already rewarded this session
+
+  // High score state
+  highScores: [],
+  bestScore: 0,
 };
 
 function resetTrackerForLevel(levelId) {
@@ -203,46 +337,77 @@ function resetTrackerForLevel(levelId) {
   tracker.survivalLabel = "Standby";
   tracker.survivalTier = "safe";
   tracker.lastLevelBonus = 0;
+  tracker.lastBreakdown = { clear: 0, health: 0, time: 0 };
+  tracker.comboMultiplier = 1;
+  tracker.streak = 0;
+  tracker.streakTimer = 0;
+  tracker.survivalPopupTimer = 0;
 }
 
 function resetTrackerForSession() {
   tracker.score = 0;
   tracker.displayScore = 0;
   tracker.scorePopTimer = 0;
+  tracker.survivalScore = 0;
+  tracker.pickupScore = 0;
+  tracker.bonusScore = 0;
   tracker.elapsedSeconds = 0;
   tracker.levelsCompleted = 0;
-}
-
-function addScore(amount) {
-  if (!Number.isFinite(amount) || amount <= 0) return;
-  tracker.score += Math.round(amount);
-  if (amount >= GAME_CONFIG.scoring.popThreshold) {
-    tracker.scorePopTimer = 0.35;
-  }
+  tracker.comboMultiplier = 1;
+  tracker.streak = 0;
+  tracker.streakTimer = 0;
+  tracker.survivalPopupTimer = 0;
+  tracker.scoredLevels.clear();
+  tracker.highScores = HighScoreStorage.load();
+  tracker.bestScore = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
+  refreshMenuHighscore();
 }
 
 /**
- * Recomputes derived tracker values from gameplay state.
- * Called once per frame BEFORE renderHud().
+ * Adds points with a category tag. Triggers pop animation and, optionally,
+ * a floating popup at world coordinates.
+ * @param {number} amount
+ * @param {"survival"|"pickup"|"bonus"} category
+ * @param {{x?:number,y?:number,label?:string,popup?:boolean}} opts
  */
-function recomputeTracker() {
-  // Health mirror
-  if (gameState.player) {
-    tracker.health = gameState.player.health;
+function addScore(amount, category = "bonus", opts = {}) {
+  if (!Number.isFinite(amount) || amount <= 0) return 0;
+  const rounded = Math.round(amount);
+  tracker.score += rounded;
+  if (category === "survival") tracker.survivalScore += rounded;
+  else if (category === "pickup") tracker.pickupScore += rounded;
+  else tracker.bonusScore += rounded;
+
+  if (rounded >= GAME_CONFIG.scoring.popThreshold) {
+    tracker.scorePopTimer = 0.35;
   }
 
-  // Arena dims + shrink progress
+  if (opts.popup !== false) {
+    const x = typeof opts.x === "number" ? opts.x : GAME_CONFIG.canvas.width / 2;
+    const y = typeof opts.y === "number" ? opts.y : 80;
+    const label = opts.label || "+" + rounded;
+    const variant = category === "survival"
+      ? "survival"
+      : category === "pickup"
+        ? "combo"
+        : "level";
+    spawnScorePopup(label, x, y, variant);
+  }
+
+  return rounded;
+}
+
+function recomputeTracker() {
+  if (gameState.player) tracker.health = gameState.player.health;
+
   const a = gameState.arena;
   tracker.arenaWidth = a.width;
   tracker.arenaHeight = a.height;
   const minW = GAME_CONFIG.arena.minWidth;
   const startW = GAME_CONFIG.arena.width;
-  // Use width for progress since shrink is uniform; width is the larger
-  // dimension and hits the floor first, so it's a good proxy.
   const denom = Math.max(1, startW - minW);
   tracker.shrinkProgress = Math.max(0, Math.min(1, (startW - a.width) / denom));
 
-  // Survival: inverse of shrink progress, with a small danger curve
   const survivalRaw = 1 - tracker.shrinkProgress;
   tracker.survival = survivalRaw;
 
@@ -262,7 +427,6 @@ function recomputeTracker() {
 
   tracker.fps = gameState.fps;
 
-  // Animate displayScore toward real score
   const delta = tracker.score - tracker.displayScore;
   if (Math.abs(delta) < 1) {
     tracker.displayScore = tracker.score;
@@ -276,7 +440,7 @@ function recomputeTracker() {
 }
 
 /* ==========================================================================
-   GAME STATE (gameplay world — Phase 1–5 preserved)
+   GAME STATE
    ========================================================================== */
 
 const gameState = {
@@ -314,8 +478,15 @@ const gameState = {
   hitStopTimer: 0,
   lastHazardTick: 0,
 
-  // Phase 6: score accumulator (fractional, floored into tracker)
   scoreAccumulator: 0,
+
+  // Phase 7: pickups (orbs)
+  pickups: [],
+  collectedPickupIds: new Set(),
+  pickupIdCounter: 0,
+
+  // Phase 7: popup particle cleanup
+  activePopups: 0,
 };
 
 /* ==========================================================================
@@ -334,7 +505,6 @@ const appState = {
   audioContext: null,
   playerSpeed: GAME_CONFIG.player.speedDefault,
   shrinkSpeed: GAME_CONFIG.shrink.default,
-  // Unlocked levels tracked by ID set (persists across sessions in-memory)
   unlockedLevelIds: new Set([1, 2, 3]),
 };
 
@@ -349,11 +519,12 @@ const dom = {
   menuBgCtx: null,
   hud: null,
 
-  // HUD nodes
   hudLevel: null,
   hudLevelItem: null,
   hudScore: null,
   hudScoreItem: null,
+  hudCombo: null,
+  hudComboItem: null,
   hudTimer: null,
   hudTimerItem: null,
   hudHealth: null,
@@ -366,13 +537,21 @@ const dom = {
   hudShrinkFill: null,
   hudShrinkPct: null,
   hudArenaSize: null,
+  hudStreak: null,
+  hudStreakFill: null,
+  hudStreakStatus: null,
+  hudStreakBlock: null,
 
   pauseBtn: null,
   damageFlash: null,
   dangerBanner: null,
 
   // Menu
+  menuHighscoreValue: null,
   levelGrid: null,
+  leaderboardList: null,
+  clearHighscoresBtn: null,
+
   soundToggleMain: null,
   soundToggleSettings: null,
   musicToggleSettings: null,
@@ -390,12 +569,16 @@ const dom = {
   gameoverScore: null,
   gameoverTime: null,
   gameoverLevel: null,
+  gameoverNewRecord: null,
 
   // Level complete
   levelCompleteScore: null,
   levelCompleteTime: null,
   levelCompleteHealth: null,
   levelCompleteSubtitle: null,
+  breakClear: null,
+  breakHealth: null,
+  breakTime: null,
   bonusValue: null,
 
   // Victory
@@ -403,6 +586,10 @@ const dom = {
   victoryTime: null,
   victoryHealth: null,
   victoryLevels: null,
+  victoryNewRecord: null,
+
+  // Popup layer
+  popupLayer: null,
 };
 
 /* ==========================================================================
@@ -531,6 +718,7 @@ function initializeGameState() {
   gameState.initialized = true;
   gameState.obstacles = [];
   gameState.hazards = [];
+  gameState.pickups = [];
   buildObstaclesForLevel(tracker.currentLevel, arena);
   resetTrackerForSession();
   resetTrackerForLevel(tracker.currentLevel);
@@ -580,8 +768,69 @@ function buildObstaclesForLevel(levelId, arena) {
   gameState.hazards = hazards;
 }
 
+/**
+ * Phase 7: spawn collectible gold orbs. Positions avoid obstacles, hazards,
+ * arena walls, and the player spawn.
+ */
+function buildPickupsForLevel(levelId, arena) {
+  gameState.pickups = [];
+  gameState.collectedPickupIds.clear();
+  gameState.pickupIdCounter = 0;
+
+  const cfg = GAME_CONFIG.pickups;
+  const padding = 24;
+  const player = gameState.player;
+
+  const overlapsSomething = (rect) => {
+    for (const o of gameState.obstacles) {
+      if (!(rect.x + rect.w <= o.x || rect.x >= o.x + o.width ||
+            rect.y + rect.h <= o.y || rect.y >= o.y + o.height)) return true;
+    }
+    for (const h of gameState.hazards) {
+      if (!(rect.x + rect.w <= h.x || rect.x >= h.x + h.width ||
+            rect.y + rect.h <= h.y || rect.y >= h.y + h.height)) return true;
+    }
+    if (player) {
+      const pcx = player.x + player.width / 2;
+      const pcy = player.y + player.height / 2;
+      const r = cfg.radius;
+      if (!(rect.x + rect.w <= pcx - 40 || rect.x >= pcx + 40 ||
+            rect.y + rect.h <= pcy - 40 || rect.y >= pcy + 40)) return true;
+    }
+    return false;
+  };
+
+  const minX = arena.x + padding;
+  const maxX = arena.x + arena.width - padding;
+  const minY = arena.y + padding;
+  const maxY = arena.y + arena.height - padding;
+
+  let attempts = 0;
+  while (gameState.pickups.length < cfg.count && attempts < 200) {
+    attempts++;
+    const r = cfg.radius;
+    const x = minX + Math.random() * Math.max(1, (maxX - minX)) - r;
+    const y = minY + Math.random() * Math.max(1, (maxY - minY)) - r;
+    const rect = { x: x - r, y: y - r, w: r * 2, h: r * 2 };
+    if (overlapsSomething(rect)) continue;
+
+    gameState.pickupIdCounter++;
+    gameState.pickups.push({
+      id: gameState.pickupIdCounter,
+      x, y,
+      baseX: x, baseY: y,
+      vx: (Math.random() - 0.5) * cfg.driftSpeed,
+      vy: (Math.random() - 0.5) * cfg.driftSpeed,
+      phase: Math.random() * Math.PI * 2,
+      bornAt: performance.now(),
+      alive: true,
+      radius: r,
+    });
+  }
+}
+
 /* ==========================================================================
-   PHASE 5 — COLLISION CORE (preserved)
+   PHASE 5 — COLLISION (preserved)
    ========================================================================== */
 
 function aabbOverlap(a, b) {
@@ -591,6 +840,14 @@ function aabbOverlap(a, b) {
     a.y + a.height <= b.y ||
     b.y + b.height <= a.y
   );
+}
+
+function circleRectOverlap(cx, cy, r, rect) {
+  const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.width));
+  const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.height));
+  const dx = cx - closestX;
+  const dy = cy - closestY;
+  return dx * dx + dy * dy <= r * r;
 }
 
 function rectInsideArena(rect, arena) {
@@ -685,7 +942,7 @@ function movePlayerWithCollision(dx, dy) {
 }
 
 /**
- * Phase 6: damage now returns whether the hit landed. Also plays feedback.
+ * Phase 7: damage now also breaks the combo streak.
  */
 function damagePlayer(amount, reason) {
   const p = gameState.player;
@@ -698,6 +955,13 @@ function damagePlayer(amount, reason) {
   p.hurtFlash = 1;
   gameState.shake.intensity = Math.min(1, gameState.shake.intensity + 0.55);
   gameState.damageFlashTimer = 0.22;
+
+  // Break combo
+  if (tracker.comboMultiplier > 1 || tracker.streak > 0) {
+    tracker.comboMultiplier = 1;
+    tracker.streak = 0;
+    tracker.streakTimer = 0;
+  }
 
   if (dom.damageFlash) {
     dom.damageFlash.classList.add("is-active");
@@ -713,7 +977,46 @@ function damagePlayer(amount, reason) {
 }
 
 /* ==========================================================================
-   RENDER — Phase 4/5 preserved
+   PHASE 7: FLOATING SCORE POPUPS
+   ========================================================================== */
+
+function spawnScorePopup(text, worldX, worldY, variant = "level") {
+  if (!dom.popupLayer || !gameState.canvas) return;
+  // Convert world (canvas) coords to popup-layer percentages
+  const cw = GAME_CONFIG.canvas.width;
+  const ch = GAME_CONFIG.canvas.height;
+  const pctX = (worldX / cw) * 100;
+  const pctY = (worldY / ch) * 100;
+
+  const el = document.createElement("div");
+  el.className = "score-popup" + (variant === "survival"
+    ? " score-popup--survival"
+    : variant === "combo"
+      ? " score-popup--combo"
+      : variant === "level"
+        ? " score-popup--level"
+        : "");
+  el.textContent = text;
+  el.style.left = pctX + "%";
+  el.style.top = pctY + "%";
+
+  dom.popupLayer.appendChild(el);
+  gameState.activePopups++;
+
+  window.setTimeout(() => {
+    if (el.parentNode) el.parentNode.removeChild(el);
+    gameState.activePopups = Math.max(0, gameState.activePopups - 1);
+  }, GAME_CONFIG.scoring.popupLifetimeMs);
+}
+
+function refreshMenuHighscore() {
+  if (!dom.menuHighscoreValue) return;
+  const best = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
+  dom.menuHighscoreValue.textContent = String(best);
+}
+
+/* ==========================================================================
+   RENDER
    ========================================================================== */
 
 function drawBackground(ctx) {
@@ -857,6 +1160,63 @@ function drawHazards(ctx) {
   }
 }
 
+/**
+ * Phase 7: draw collectible gold orbs with pulsing glow and combo tint.
+ */
+function drawPickups(ctx) {
+  const { orbCore, orbMid, orbEdge, orbGlow } = GAME_CONFIG.colors;
+  const t = performance.now() / 1000;
+  const comboBoost = Math.min(1, (tracker.comboMultiplier - 1) / 4);
+
+  for (const p of gameState.pickups) {
+    if (!p.alive) continue;
+    const bob = Math.sin(t * 3 + p.phase) * 3;
+    const cx = p.x;
+    const cy = p.y + bob;
+    const r = p.radius;
+
+    ctx.save();
+    // Outer glow
+    ctx.shadowColor = orbGlow;
+    ctx.shadowBlur = 14 + comboBoost * 10;
+
+    // Radial fill
+    const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, r);
+    grad.addColorStop(0, orbCore);
+    grad.addColorStop(0.5, orbMid);
+    grad.addColorStop(1, orbEdge);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Outer ring
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = "rgba(254, 243, 199, 0.8)";
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Combo boost accent (purple arc when combo is active)
+    if (comboBoost > 0.02) {
+      ctx.strokeStyle = "rgba(168, 85, 247, " + (0.6 * comboBoost) + ")";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 4 + Math.sin(t * 4) * 1.5, 0, Math.PI * 1.4);
+      ctx.stroke();
+    }
+
+    // Sparkle highlight
+    ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
+    ctx.beginPath();
+    ctx.arc(cx - r * 0.35, cy - r * 0.35, r * 0.22, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.restore();
+  }
+}
+
 function drawPlayer(ctx, player) {
   const {
     playerFillTop, playerFillBottom, playerBorder, playerCore, playerGlow,
@@ -969,6 +1329,13 @@ function drawDebugOverlay(ctx) {
   for (const o of gameState.obstacles) ctx.strokeRect(o.x, o.y, o.width, o.height);
   ctx.strokeStyle = "rgba(249, 115, 22, 0.9)";
   for (const h of gameState.hazards) ctx.strokeRect(h.x, h.y, h.width, h.height);
+  ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
+  for (const pk of gameState.pickups) {
+    if (!pk.alive) continue;
+    ctx.beginPath();
+    ctx.arc(pk.x, pk.y, pk.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
   const a = gameState.arena;
   ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
   ctx.strokeRect(a.x, a.y, a.width, a.height);
@@ -995,6 +1362,7 @@ function render() {
   drawArena(ctx, arena);
   drawHazards(ctx);
   drawObstacles(ctx);
+  drawPickups(ctx);
   drawPlayer(ctx, player);
   drawDebugOverlay(ctx);
   ctx.restore();
@@ -1016,7 +1384,7 @@ function readMovementInput() {
 }
 
 /* ==========================================================================
-   SHRINK LOGIC (Phase 4 preserved)
+   SHRINK / DANGER
    ========================================================================== */
 
 function getCurrentShrinkRate() {
@@ -1074,10 +1442,6 @@ function applyArenaShrink(dt) {
   a.centerY = a.y + a.height / 2;
 }
 
-/* ==========================================================================
-   DANGER DETECTION
-   ========================================================================== */
-
 function isPlayerInDanger() {
   const p = gameState.player;
   const a = gameState.arena;
@@ -1097,7 +1461,136 @@ function updateDangerState() {
 }
 
 /* ==========================================================================
-   UPDATE LOOP
+   PHASE 7: PICKUP UPDATE + COLLECTION
+   ========================================================================== */
+
+function updatePickups(dt) {
+  const cfg = GAME_CONFIG.pickups;
+  const arena = gameState.arena;
+  const player = gameState.player;
+  const playerRect = {
+    x: player.x - 2, y: player.y - 2,
+    width: player.width + 4, height: player.height + 4,
+  };
+  const pcx = player.centerX;
+  const pcy = player.centerY;
+  const collectR = player.width / 2 + 6;
+
+  for (const p of gameState.pickups) {
+    if (!p.alive) continue;
+
+    // Drift + bounce off arena walls
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    const margin = p.radius + 4;
+    if (p.x < arena.x + margin) { p.x = arena.x + margin; p.vx = Math.abs(p.vx); }
+    if (p.x > arena.x + arena.width - margin) { p.x = arena.x + arena.width - margin; p.vx = -Math.abs(p.vx); }
+    if (p.y < arena.y + margin) { p.y = arena.y + margin; p.vy = Math.abs(p.vy); }
+    if (p.y > arena.y + arena.height - margin) { p.y = arena.y + arena.height - margin; p.vy = -Math.abs(p.vy); }
+
+    // Bounce off obstacles
+    for (const o of gameState.obstacles) {
+      if (circleRectOverlap(p.x, p.y, p.radius, o)) {
+        // Simple push-out + reflect
+        const closestX = Math.max(o.x, Math.min(p.x, o.x + o.width));
+        const closestY = Math.max(o.y, Math.min(p.y, o.y + o.height));
+        const dx = p.x - closestX;
+        const dy = p.y - closestY;
+        const d2 = dx * dx + dy * dy;
+        if (d2 > 0.0001) {
+          const d = Math.sqrt(d2);
+          const nx = dx / d;
+          const ny = dy / d;
+          const push = p.radius - d + 0.5;
+          p.x += nx * push;
+          p.y += ny * push;
+          const dot = p.vx * nx + p.vy * ny;
+          p.vx -= 2 * dot * nx;
+          p.vy -= 2 * dot * ny;
+        } else {
+          p.vx = -p.vx; p.vy = -p.vy;
+        }
+      }
+    }
+
+    // Collection check
+    if (!gameState.collectedPickupIds.has(p.id)) {
+      if (circleRectOverlap(p.x, p.y, p.radius, playerRect) ||
+          Math.hypot(p.x - pcx, p.y - pcy) <= collectR) {
+        collectPickup(p);
+      }
+    }
+  }
+}
+
+function collectPickup(pickup) {
+  if (!pickup.alive) return;
+  if (gameState.collectedPickupIds.has(pickup.id)) return;
+
+  pickup.alive = false;
+  gameState.collectedPickupIds.add(pickup.id);
+
+  // Streak window logic: if within window, increment; else start new at 1
+  const cfg = GAME_CONFIG.scoring;
+  if (tracker.streakTimer <= cfg.streakWindowSeconds) {
+    tracker.streak = Math.min(cfg.streakMax, tracker.streak + 1);
+  } else {
+    tracker.streak = 1;
+  }
+  tracker.streakTimer = 0;
+
+  // Multiplier scales with streak
+  tracker.comboMultiplier = Math.min(
+    cfg.comboMaxMultiplier,
+    1 + (tracker.streak - 1) * cfg.orbComboStep
+  );
+
+  const base = cfg.orbBasePoints;
+  const gained = Math.round(base * tracker.comboMultiplier);
+
+  addScore(gained, "pickup", {
+    x: pickup.x,
+    y: pickup.y,
+    label: "+" + gained + (tracker.comboMultiplier > 1
+      ? " ×" + tracker.comboMultiplier.toFixed(1)
+      : ""),
+  });
+
+  // Streak milestone bonus (every N pickups)
+  if (tracker.streak > 0 && tracker.streak % cfg.streakBonusEvery === 0) {
+    addScore(cfg.streakBonusPoints, "bonus", {
+      x: pickup.x,
+      y: pickup.y - 18,
+      label: "STREAK +" + cfg.streakBonusPoints,
+    });
+  }
+
+  playPickupSound(tracker.streak);
+}
+
+function updateStreak(dt) {
+  const cfg = GAME_CONFIG.scoring;
+  if (tracker.streak <= 0) {
+    tracker.comboMultiplier = 1;
+    return;
+  }
+  tracker.streakTimer += dt;
+  if (tracker.streakTimer > cfg.streakWindowSeconds) {
+    // Decay streak over time
+    const overshoot = tracker.streakTimer - cfg.streakWindowSeconds;
+    if (overshoot >= cfg.streakDecayPerSecond) {
+      tracker.streak = Math.max(0, tracker.streak - Math.floor(overshoot));
+      tracker.streakTimer = cfg.streakWindowSeconds;
+      tracker.comboMultiplier = Math.max(
+        1,
+        1 + (tracker.streak - 1) * cfg.orbComboStep
+      );
+    }
+  }
+}
+
+/* ==========================================================================
+   UPDATE
    ========================================================================== */
 
 function update(deltaTimeSeconds) {
@@ -1106,26 +1599,33 @@ function update(deltaTimeSeconds) {
   const dt = deltaTimeSeconds;
   tracker.elapsedSeconds += dt;
   tracker.levelElapsedSeconds += dt;
-
-  // Countdown
   tracker.remainingSeconds = Math.max(0, tracker.remainingSeconds - dt);
 
-  // Survival score tick
+  // --- Phase 7: survival scoring (10/s, popup every 5s) ---
   gameState.scoreAccumulator += dt * GAME_CONFIG.scoring.perSecond;
   const whole = Math.floor(gameState.scoreAccumulator);
   if (whole > 0) {
-    addScore(whole);
+    addScore(whole, "survival", { popup: false });
     gameState.scoreAccumulator -= whole;
+  }
+  tracker.survivalPopupTimer += dt;
+  if (tracker.survivalPopupTimer >= GAME_CONFIG.scoring.survivalPopupInterval) {
+    tracker.survivalPopupTimer = 0;
+    const px = gameState.player ? gameState.player.centerX : GAME_CONFIG.canvas.width / 2;
+    const py = gameState.player ? gameState.player.y - 12 : 120;
+    const amount = GAME_CONFIG.scoring.perSecond * GAME_CONFIG.scoring.survivalPopupInterval;
+    spawnScorePopup("+" + amount, px, py, "survival");
   }
 
   const p = gameState.player;
   const a = gameState.arena;
   const cfg = GAME_CONFIG.player;
 
-  // Hit stop
   if (gameState.hitStopTimer > 0) {
     gameState.hitStopTimer = Math.max(0, gameState.hitStopTimer - dt);
     updateFeedbackTimers(dt);
+    updateStreak(dt);
+    updatePickups(dt);
     recomputeTracker();
     renderHud();
     return;
@@ -1229,9 +1729,12 @@ function update(deltaTimeSeconds) {
     p.centerY = p.y + p.height / 2;
   }
 
+  // Phase 7: pickups + streak
+  updatePickups(dt);
+  updateStreak(dt);
   updateFeedbackTimers(dt);
 
-  // Level complete: time ran out and player alive
+  // Level complete
   if (tracker.remainingSeconds <= 0 && GameState.isPlaying()) {
     triggerLevelComplete();
     return;
@@ -1258,7 +1761,7 @@ function updateFeedbackTimers(dt) {
 }
 
 /* ==========================================================================
-   PHASE 6: STATE TRANSITIONS
+   STATE TRANSITIONS
    ========================================================================== */
 
 function onStateEnter(newState) {
@@ -1292,6 +1795,7 @@ function startSessionAtLevel(levelId) {
   resetTrackerForSession();
   resetTrackerForLevel(levelId);
   resetWorldForLevel(levelId);
+  buildPickupsForLevel(levelId, gameState.arena);
   GameState.enter(GameStateEnum.PLAYING);
   updateStatus("Playing • Level " + levelId, "is-ready");
 }
@@ -1308,6 +1812,8 @@ function resetWorldForLevel(levelId) {
   gameState.shake.intensity = 0;
   gameState.lastHazardTick = 0;
   gameState.scoreAccumulator = 0;
+  gameState.collectedPickupIds.clear();
+  gameState.pickups = [];
   buildObstaclesForLevel(levelId, arena);
   rebuildSpatialGrid();
 
@@ -1326,50 +1832,81 @@ function resetWorldForLevel(levelId) {
   };
 }
 
+/**
+ * Phase 7: submit run to high-score system, then transition to GAME_OVER.
+ */
 function triggerGameOver(reason) {
   if (GameState.is(GameStateEnum.GAME_OVER, GameStateEnum.VICTORY, GameStateEnum.LEVEL_COMPLETE)) return;
   if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
+
+  const result = submitRunToHighScores();
 
   if (dom.gameoverReason) dom.gameoverReason.textContent = reason;
   if (dom.gameoverScore) dom.gameoverScore.textContent = String(tracker.score);
   if (dom.gameoverTime) dom.gameoverTime.textContent = tracker.elapsedSeconds.toFixed(1) + "s";
   if (dom.gameoverLevel) dom.gameoverLevel.textContent = String(tracker.currentLevel);
+  if (dom.gameoverNewRecord) {
+    dom.gameoverNewRecord.classList.toggle("is-hidden", !result.isNewRecord);
+  }
 
+  refreshMenuHighscore();
   GameState.enter(GameStateEnum.GAME_OVER);
   showScreen("gameover", false);
   updateStatus("Game Over", "is-error");
   playGameOverSound();
 }
 
+/**
+ * Phase 7: level completion — guarded against duplicate rewards.
+ */
 function triggerLevelComplete() {
   if (!GameState.isPlaying()) return;
   if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
 
-  // Bonus: health * healthBonus + timeLeft * timeBonusPerSecond + flat clear
-  const level = LEVELS.find((l) => l.id === tracker.currentLevel);
-  const timeLeft = Math.max(0, tracker.remainingSeconds);
-  const health = Math.max(0, Math.round(tracker.health));
-  const bonus =
-    level ? GAME_CONFIG.scoring.levelClearBonus : 0;
+  const levelId = tracker.currentLevel;
 
-  const healthBonus = health * GAME_CONFIG.scoring.healthBonus;
-  const timeBonus = Math.round(timeLeft * GAME_CONFIG.scoring.timeBonusPerSecond);
-  const totalBonus = bonus + healthBonus + timeBonus;
-  tracker.lastLevelBonus = totalBonus;
-  addScore(totalBonus);
+  // Duplicate-reward guard
+  if (tracker.scoredLevels.has(levelId)) {
+    // Already awarded; skip bonus but proceed to transition.
+  } else {
+    const level = LEVELS.find((l) => l.id === levelId);
+    const timeLeft = Math.max(0, tracker.remainingSeconds);
+    const health = Math.max(0, Math.round(tracker.health));
 
-  tracker.levelsCompleted = Math.max(tracker.levelsCompleted, tracker.currentLevel);
+    const clearBonus = level ? GAME_CONFIG.scoring.levelClearBonus : 0;
+    const healthBonus = health * GAME_CONFIG.scoring.healthBonus;
+    const timeBonus = Math.round(timeLeft * GAME_CONFIG.scoring.timeBonusPerSecond);
+    const total = clearBonus + healthBonus + timeBonus;
 
-  // Unlock next level
-  const nextId = tracker.currentLevel + 1;
+    tracker.lastBreakdown = { clear: clearBonus, health: healthBonus, time: timeBonus };
+    tracker.lastLevelBonus = total;
+
+    // Popup near the top center for the level total
+    addScore(total, "bonus", {
+      x: GAME_CONFIG.canvas.width / 2,
+      y: 120,
+      label: "LEVEL +" + total,
+    });
+
+    tracker.scoredLevels.add(levelId);
+  }
+
+  tracker.levelsCompleted = Math.max(tracker.levelsCompleted, levelId);
+
+  const nextId = levelId + 1;
   const nextLevel = LEVELS.find((l) => l.id === nextId);
   if (nextLevel) appState.unlockedLevelIds.add(nextId);
 
+  const health = Math.max(0, Math.round(tracker.health));
   if (dom.levelCompleteScore) dom.levelCompleteScore.textContent = String(tracker.score);
   if (dom.levelCompleteTime) dom.levelCompleteTime.textContent = tracker.elapsedSeconds.toFixed(1) + "s";
   if (dom.levelCompleteHealth) dom.levelCompleteHealth.textContent = String(health);
-  if (dom.bonusValue) dom.bonusValue.textContent = "+" + totalBonus;
+  if (dom.breakClear) dom.breakClear.textContent = "+" + tracker.lastBreakdown.clear;
+  if (dom.breakHealth) dom.breakHealth.textContent = "+" + tracker.lastBreakdown.health;
+  if (dom.breakTime) dom.breakTime.textContent = "+" + tracker.lastBreakdown.time;
+  if (dom.bonusValue) dom.bonusValue.textContent = "+" + tracker.lastLevelBonus;
   if (dom.levelCompleteSubtitle) {
+    const level = LEVELS.find((l) => l.id === levelId);
     dom.levelCompleteSubtitle.textContent = level
       ? "Level " + level.id + " — " + level.name + " cleared!"
       : "Level cleared!";
@@ -1378,7 +1915,7 @@ function triggerLevelComplete() {
   recomputeTracker();
   renderHud();
 
-  if (tracker.currentLevel >= LEVELS.length) {
+  if (levelId >= LEVELS.length) {
     triggerVictory();
     return;
   }
@@ -1390,37 +1927,76 @@ function triggerLevelComplete() {
 }
 
 function triggerVictory() {
-  if (dom.victoryScore) dom.victoryScore.textContent = String(tracker.score + GAME_CONFIG.scoring.victoryBonus);
+  // Victory bonus — guarded by scoredLevels sentinel "victory"
+  if (!tracker.scoredLevels.has("victory")) {
+    addScore(GAME_CONFIG.scoring.victoryBonus, "bonus", {
+      x: GAME_CONFIG.canvas.width / 2,
+      y: 140,
+      label: "VICTORY +" + GAME_CONFIG.scoring.victoryBonus,
+    });
+    tracker.scoredLevels.add("victory");
+  }
+
+  const result = submitRunToHighScores();
+
+  if (dom.victoryScore) dom.victoryScore.textContent = String(tracker.score);
   if (dom.victoryTime) dom.victoryTime.textContent = tracker.elapsedSeconds.toFixed(1) + "s";
   if (dom.victoryHealth) dom.victoryHealth.textContent = String(Math.round(tracker.health));
   if (dom.victoryLevels) dom.victoryLevels.textContent = tracker.levelsCompleted + "/" + tracker.totalLevels;
+  if (dom.victoryNewRecord) {
+    dom.victoryNewRecord.classList.toggle("is-hidden", !result.isNewRecord);
+  }
 
-  addScore(GAME_CONFIG.scoring.victoryBonus);
-
+  refreshMenuHighscore();
   GameState.enter(GameStateEnum.VICTORY);
   showScreen("victory", false);
   updateStatus("Victory!", "is-ready");
   playVictorySound();
 }
 
+/**
+ * Phase 7: persist this run to localStorage, return the result.
+ */
+function submitRunToHighScores() {
+  const result = HighScoreStorage.submit({
+    score: tracker.score,
+    level: tracker.currentLevel,
+    seconds: tracker.elapsedSeconds,
+  });
+  tracker.highScores = result.entries;
+  tracker.bestScore = result.entries.length > 0 ? result.entries[0].score : 0;
+  return result;
+}
+
 /* ==========================================================================
-   PHASE 6: HUD RENDER (only place that touches HUD DOM)
+   HUD RENDER
    ========================================================================== */
 
 function renderHud() {
   if (!dom.hudLevel) return;
 
-  // Level
   dom.hudLevel.textContent = String(tracker.currentLevel);
   if (dom.hudLevelItem) {
     dom.hudLevelItem.classList.toggle("is-high", tracker.currentLevel >= 4);
   }
 
-  // Score
   const displayScore = Math.round(tracker.displayScore);
   if (dom.hudScore) dom.hudScore.textContent = String(displayScore);
   if (dom.hudScoreItem) {
     dom.hudScoreItem.classList.toggle("is-popping", tracker.scorePopTimer > 0);
+  }
+
+  // Phase 7: combo
+  if (dom.hudCombo) {
+    dom.hudCombo.textContent = "×" + tracker.comboMultiplier.toFixed(
+      tracker.comboMultiplier % 1 === 0 ? 0 : 1
+    );
+  }
+  if (dom.hudComboItem) {
+    const active = tracker.comboMultiplier > 1.01;
+    const maxed = tracker.comboMultiplier >= GAME_CONFIG.scoring.comboMaxMultiplier - 0.01;
+    dom.hudComboItem.classList.toggle("is-active", active && !maxed);
+    dom.hudComboItem.classList.toggle("is-maxed", maxed);
   }
 
   // Timer
@@ -1474,12 +2050,91 @@ function renderHud() {
       Math.round(tracker.arenaWidth) + " × " + Math.round(tracker.arenaHeight);
   }
 
-  // Danger banner (Phase 4 preserved)
+  // Phase 7: streak bar
+  if (dom.hudStreak) dom.hudStreak.textContent = String(tracker.streak);
+  if (dom.hudStreakFill) {
+    const fillPct = tracker.streak <= 0
+      ? 0
+      : Math.max(0, Math.min(1, 1 - tracker.streakTimer / GAME_CONFIG.scoring.streakWindowSeconds));
+    dom.hudStreakFill.style.width = (fillPct * 100).toFixed(1) + "%";
+  }
+  if (dom.hudStreakStatus) {
+    if (tracker.streak <= 0) {
+      dom.hudStreakStatus.textContent = "No streak";
+    } else if (tracker.comboMultiplier >= GAME_CONFIG.scoring.comboMaxMultiplier - 0.01) {
+      dom.hudStreakStatus.textContent = "MAX COMBO";
+    } else {
+      dom.hudStreakStatus.textContent = "Streak ×" + tracker.streak;
+    }
+  }
+  if (dom.hudStreakBlock) {
+    dom.hudStreakBlock.classList.toggle(
+      "is-hot",
+      tracker.comboMultiplier >= GAME_CONFIG.scoring.comboMaxMultiplier - 0.01
+    );
+  }
+
+  // Danger banner
   if (dom.dangerBanner) {
     const s = gameState.shrink;
     const show = GameState.isPlaying() && s.warningActive;
     dom.dangerBanner.classList.toggle("is-hidden", !show);
   }
+}
+
+/* ==========================================================================
+   LEADERBOARD RENDER
+   ========================================================================== */
+
+function renderLeaderboard() {
+  if (!dom.leaderboardList) return;
+  dom.leaderboardList.innerHTML = "";
+
+  const entries = tracker.highScores || [];
+  if (entries.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "leaderboard-row is-empty";
+    empty.textContent = "No scores yet. Play a run to set your first record!";
+    dom.leaderboardList.appendChild(empty);
+    return;
+  }
+
+  entries.forEach((e, i) => {
+    const row = document.createElement("div");
+    row.className = "leaderboard-row" + (i === 0 ? " is-first" : "");
+
+    const rank = document.createElement("span");
+    rank.className = "leaderboard-rank";
+    rank.textContent = "#" + (i + 1);
+
+    const meta = document.createElement("div");
+    meta.className = "leaderboard-meta";
+    const lvl = document.createElement("span");
+    lvl.className = "leaderboard-level";
+    lvl.textContent = "Level " + e.level + " • " + e.seconds.toFixed(1) + "s";
+    const date = document.createElement("span");
+    date.className = "leaderboard-date";
+    try {
+      date.textContent = new Date(e.date).toLocaleDateString(undefined, {
+        month: "short",
+        day: "numeric",
+        year: "numeric",
+      });
+    } catch (_) {
+      date.textContent = "";
+    }
+    meta.appendChild(lvl);
+    meta.appendChild(date);
+
+    const score = document.createElement("span");
+    score.className = "leaderboard-score";
+    score.textContent = String(e.score);
+
+    row.appendChild(rank);
+    row.appendChild(meta);
+    row.appendChild(score);
+    dom.leaderboardList.appendChild(row);
+  });
 }
 
 /* ==========================================================================
@@ -1525,7 +2180,7 @@ function startGameLoop() {
 }
 
 /* ==========================================================================
-   MENU BACKGROUND (preserved)
+   MENU BACKGROUND
    ========================================================================== */
 
 const menuBgState = {
@@ -1649,7 +2304,10 @@ function drawMenuBackground(dt) {
    SCREEN NAVIGATION
    ========================================================================== */
 
-const SCREENS = ["main", "levels", "instructions", "settings", "pause", "levelcomplete", "gameover", "victory"];
+const SCREENS = [
+  "main", "levels", "leaderboard", "instructions", "settings",
+  "pause", "levelcomplete", "gameover", "victory",
+];
 
 function showScreen(name, pushHistory = true) {
   if (!dom.screens[name]) return;
@@ -1702,6 +2360,11 @@ function actionOpenLevels() {
   showScreen("levels");
 }
 
+function actionOpenLeaderboard() {
+  renderLeaderboard();
+  showScreen("leaderboard");
+}
+
 function actionResume() {
   if (GameState.is(GameStateEnum.PAUSED)) {
     GameState.enter(GameStateEnum.PLAYING);
@@ -1724,7 +2387,7 @@ function actionNextLevel() {
 function actionMainMenu() {
   GameState.enter(GameStateEnum.MENU);
   showScreen("main", false);
-  updateStatus("Phase 6 • Ready", "is-ready");
+  updateStatus("Phase 7 • Ready", "is-ready");
   playUiClick();
 }
 
@@ -1733,6 +2396,15 @@ function actionPause() {
   if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
   GameState.enter(GameStateEnum.PAUSED);
   showScreen("pause", false);
+  playUiClick();
+}
+
+function actionClearHighscores() {
+  HighScoreStorage.clear();
+  tracker.highScores = [];
+  tracker.bestScore = 0;
+  refreshMenuHighscore();
+  renderLeaderboard();
   playUiClick();
 }
 
@@ -1811,6 +2483,24 @@ function playUiClick() {
     gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.1);
     osc.connect(gain).connect(ctx.destination);
     osc.start(); osc.stop(ctx.currentTime + 0.12);
+  } catch (e) {}
+}
+
+function playPickupSound(streak) {
+  if (!appState.soundEnabled) return;
+  const ctx = ensureAudioContext(); if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const base = 660 + Math.min(8, streak) * 55;
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(base, now);
+    osc.frequency.exponentialRampToValueAtTime(base * 1.35, now + 0.08);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.16);
   } catch (e) {}
 }
 
@@ -1937,6 +2627,7 @@ function handleAction(action) {
   switch (action) {
     case "start": actionStartGame(); break;
     case "levels": actionOpenLevels(); break;
+    case "leaderboard": actionOpenLeaderboard(); break;
     case "instructions": showScreen("instructions"); break;
     case "settings": showScreen("settings"); break;
     case "back": goBack(); break;
@@ -1969,6 +2660,10 @@ function setupMenuEvents() {
 
   if (dom.pauseBtn) dom.pauseBtn.addEventListener("click", actionPause);
 
+  if (dom.clearHighscoresBtn) {
+    dom.clearHighscoresBtn.addEventListener("click", actionClearHighscores);
+  }
+
   if (dom.speedSlider) {
     const apply = (v) => {
       appState.playerSpeed = Math.max(GAME_CONFIG.player.speedMin, Math.min(GAME_CONFIG.player.speedMax, Number(v)));
@@ -1994,7 +2689,12 @@ function setupMenuEvents() {
       e.preventDefault();
       if (GameState.is(GameStateEnum.PLAYING)) actionPause();
       else if (GameState.is(GameStateEnum.PAUSED)) actionResume();
-      else if (appState.currentScreen !== "main" && appState.currentScreen !== "gameover" && appState.currentScreen !== "victory" && appState.currentScreen !== "levelcomplete") goBack();
+      else if (
+        appState.currentScreen !== "main" &&
+        appState.currentScreen !== "gameover" &&
+        appState.currentScreen !== "victory" &&
+        appState.currentScreen !== "levelcomplete"
+      ) goBack();
       return;
     }
 
@@ -2053,6 +2753,8 @@ function cacheDom() {
   dom.hudLevelItem = document.getElementById("hudLevelItem");
   dom.hudScore = document.getElementById("hudScore");
   dom.hudScoreItem = document.getElementById("hudScoreItem");
+  dom.hudCombo = document.getElementById("hudCombo");
+  dom.hudComboItem = document.getElementById("hudComboItem");
   dom.hudTimer = document.getElementById("hudTimer");
   dom.hudTimerItem = document.getElementById("hudTimerItem");
   dom.hudHealth = document.getElementById("hudHealth");
@@ -2065,12 +2767,20 @@ function cacheDom() {
   dom.hudShrinkFill = document.getElementById("hudShrinkFill");
   dom.hudShrinkPct = document.getElementById("hudShrinkPct");
   dom.hudArenaSize = document.getElementById("hudArenaSize");
+  dom.hudStreak = document.getElementById("hudStreak");
+  dom.hudStreakFill = document.getElementById("hudStreakFill");
+  dom.hudStreakStatus = document.getElementById("hudStreakStatus");
+  dom.hudStreakBlock = dom.hudStreak ? dom.hudStreak.closest(".hud-bar-block") : null;
 
   dom.pauseBtn = document.getElementById("pauseBtn");
   dom.damageFlash = document.getElementById("damageFlash");
   dom.dangerBanner = document.getElementById("dangerBanner");
 
+  dom.menuHighscoreValue = document.getElementById("menuHighscoreValue");
   dom.levelGrid = document.getElementById("levelGrid");
+  dom.leaderboardList = document.getElementById("leaderboardList");
+  dom.clearHighscoresBtn = document.getElementById("clearHighscoresBtn");
+
   dom.soundToggleMain = document.getElementById("soundToggleMain");
   dom.soundToggleSettings = document.getElementById("soundToggleSettings");
   dom.musicToggleSettings = document.getElementById("musicToggleSettings");
@@ -2087,21 +2797,44 @@ function cacheDom() {
   dom.gameoverScore = document.getElementById("gameoverScore");
   dom.gameoverTime = document.getElementById("gameoverTime");
   dom.gameoverLevel = document.getElementById("gameoverLevel");
+  dom.gameoverNewRecord = document.getElementById("gameoverNewRecord");
 
   dom.levelCompleteScore = document.getElementById("levelCompleteScore");
   dom.levelCompleteTime = document.getElementById("levelCompleteTime");
   dom.levelCompleteHealth = document.getElementById("levelCompleteHealth");
   dom.levelCompleteSubtitle = document.getElementById("levelCompleteSubtitle");
+  dom.breakClear = document.getElementById("breakClear");
+  dom.breakHealth = document.getElementById("breakHealth");
+  dom.breakTime = document.getElementById("breakTime");
   dom.bonusValue = document.getElementById("bonusValue");
 
   dom.victoryScore = document.getElementById("victoryScore");
   dom.victoryTime = document.getElementById("victoryTime");
   dom.victoryHealth = document.getElementById("victoryHealth");
   dom.victoryLevels = document.getElementById("victoryLevels");
+  dom.victoryNewRecord = document.getElementById("victoryNewRecord");
 
   for (const name of SCREENS) {
     dom.screens[name] = document.getElementById("screen-" + name);
   }
+}
+
+/**
+ * Phase 7: inject the score-popup layer into canvas-frame. Done dynamically
+ * so existing HTML stays backward-compatible.
+ */
+function ensurePopupLayer() {
+  const frame = document.querySelector(".canvas-frame");
+  if (!frame) return null;
+  let layer = document.getElementById("scorePopupsLayer");
+  if (!layer) {
+    layer = document.createElement("div");
+    layer.id = "scorePopupsLayer";
+    layer.className = "score-popups-layer";
+    frame.appendChild(layer);
+  }
+  dom.popupLayer = layer;
+  return layer;
 }
 
 function initGame() {
@@ -2109,11 +2842,13 @@ function initGame() {
 
   try {
     cacheDom();
+    ensurePopupLayer();
     setupCanvas();
     initializeGameState();
     render();
     recomputeTracker();
     renderHud();
+    refreshMenuHighscore();
 
     setupMenuEvents();
     initMenuBackground();
@@ -2130,7 +2865,7 @@ function initGame() {
     if (dom.screens.main) dom.screens.main.classList.add("is-active");
 
     GameState.current = GameStateEnum.MENU;
-    updateStatus("Phase 6 • Ready", "is-ready");
+    updateStatus("Phase 7 • Ready", "is-ready");
     startGameLoop();
   } catch (error) {
     gameState.isRunning = false;
