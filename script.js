@@ -1,22 +1,22 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 8: Level 1 – Training Arena
+ * Shrinking Arena — Phase 9: Level 2 – Shifting Walls
  *
- * Phase 1–7 preserved verbatim.
+ * Phase 1–8 preserved.
  *
- * Phase 8 additions:
- *  - Level 1 becomes a dedicated tutorial with LARGE arena (800×540) and
- *    very slow shrink (0.35 px/s per side) that ramps gradually.
- *  - 60-second beginner-friendly countdown.
- *  - Two easy obstacles, zero hazards — nothing to fear except the walls.
- *  - Eight generously placed gold orbs with larger pickup radius.
- *  - In-canvas tutorial banner with sequenced hints (welcome → move →
- *    collect → shrink → survive).
- *  - Safe-zone visual indicators: cyan dashed inset ring, safe-zone glow,
- *    warning flash when the player drifts close to the edge.
- *  - Dedicated Level 1 completion messaging and a congratulatory banner.
- *  - Unlock Levels 2–3 as before; Level 1 automatically unlocks on first play.
+ * Phase 9 additions:
+ *  - Level 2 becomes a dynamic gauntlet:
+ *      * Faster shrink (baseRate 5.5, ramp cap 9) and tighter 55s countdown.
+ *      * FOUR moving walls that oscillate along X or Y with sinusoidal motion.
+ *      * NARROW safe passages appear/close as walls slide.
+ *      * 10 collectibles (7 base + 3 bonus) with slightly higher value.
+ *      * Static pinch obstacles complement the moving walls.
+ *      * Short L2 callout banner (non-tutorial) that primes the mechanic.
+ *  - Moving walls participate fully in collision, spatial grid, and rendering.
+ *  - Moving walls can crush the player (contact damage + knockback).
+ *  - Player is nudged safely outside a wall if a moving wall sweeps over them.
+ *  - No structural changes to state machine, scoring, or HUD.
  */
 
 /* ==========================================================================
@@ -79,6 +79,8 @@ const GAME_CONFIG = Object.freeze({
     streakBonusPoints: 100,
     survivalPopupInterval: 5,
     popupLifetimeMs: 1100,
+    // Phase 9: Level 2 bonus orb values
+    l2BonusOrbPoints: 90,
   }),
   pickups: Object.freeze({
     count: 6,
@@ -87,32 +89,87 @@ const GAME_CONFIG = Object.freeze({
     driftSpeed: 22,
     respawnOnCollect: false,
   }),
-  /**
-   * PHASE 8: Level 1 tutorial overrides.
-   * Level 1 uses these values INSTEAD of the defaults so the training
-   * arena can feel spacious and forgiving.
-   */
   tutorial: Object.freeze({
     arenaWidth: 800,
     arenaHeight: 540,
     timeLimitSeconds: 60,
-    baseShrinkRate: 0.35,          // very slow starting shrink, px/s per side
-    escalationInterval: 15,        // escalate very slowly
-    escalationBonus: 0.6,          // small ramp per stage
-    maxShrinkRate: 4,              // hard cap so it never feels brutal
-    minWidth: 260,                 // bigger floor than default min
+    baseShrinkRate: 0.35,
+    escalationInterval: 15,
+    escalationBonus: 0.6,
+    maxShrinkRate: 4,
+    minWidth: 260,
     minHeight: 180,
     orbCount: 8,
     orbRadius: 9,
-    orbDriftSpeed: 14,             // slow drift so beginners can catch them
-    pickupCollectRadiusBonus: 8,   // more forgiving grab radius
-    // Tutorial hints shown in the on-canvas banner
+    orbDriftSpeed: 14,
+    pickupCollectRadiusBonus: 8,
     hints: [
       { id: "welcome", title: "Welcome to Training!", text: "Let's learn the core mechanic. No hazards here — take your time.", duration: 4.0 },
       { id: "move", title: "Move your ship", text: "Use W A S D or arrow keys to fly around the arena.", duration: 6.0 },
       { id: "collect", title: "Collect gold orbs", text: "Fly over the glowing orbs to grab them. Chain pickups for combo points!", duration: 7.0 },
       { id: "shrink", title: "Watch the walls", text: "The arena shrinks over time. The blue zone is safe — the red zone is deadly.", duration: 8.0 },
       { id: "survive", title: "Survive the countdown", text: "Stay inside the blue zone until the timer runs out. You've got this!", duration: 9999.0 },
+    ],
+  }),
+  /**
+   * PHASE 9: Level 2 – Shifting Walls config.
+   * The arena stays standard-size, but shrinking is faster and walls move.
+   */
+  l2: Object.freeze({
+    timeLimitSeconds: 55,
+    baseShrinkRate: 5.5,
+    escalationInterval: 7,
+    escalationBonus: 1.5,
+    maxShrinkRate: 11,
+    minWidth: 200,
+    minHeight: 140,
+    orbCount: 10,               // 10 pickups (7 regular, 3 bonus)
+    bonusOrbCount: 3,
+    orbRadius: 8,
+    orbDriftSpeed: 26,
+    pickupCollectRadiusBonus: 2,
+    // Brief non-tutorial callout at level start
+    intro: {
+      title: "Shifting Walls",
+      text: "Grey walls slide back and forth. Time your gaps — the passages narrow!",
+      duration: 4.0,
+    },
+    // Moving wall definitions. Offsets are relative to arena center so walls
+    // track the arena as it shrinks. Sinusoids run between [min, max] along
+    // the specified axis.
+    walls: [
+      // Top horizontal bar sliding left ↔ right
+      {
+        id: "L2-TOP",
+        axis: "x",
+        offsetY: -110,
+        width: 170, height: 22,
+        amp: 190, period: 6.0, phase: 0.0,
+      },
+      // Bottom horizontal bar sliding right ↔ left
+      {
+        id: "L2-BOT",
+        axis: "x",
+        offsetY: 110,
+        width: 170, height: 22,
+        amp: 190, period: 5.2, phase: Math.PI,
+      },
+      // Left vertical bar sliding up ↔ down
+      {
+        id: "L2-LEFT",
+        axis: "y",
+        offsetX: -240,
+        width: 22, height: 120,
+        amp: 130, period: 4.8, phase: Math.PI / 3,
+      },
+      // Right vertical bar sliding up ↔ down
+      {
+        id: "L2-RIGHT",
+        axis: "y",
+        offsetX: 240,
+        width: 22, height: 120,
+        amp: 130, period: 5.6, phase: -Math.PI / 4,
+      },
     ],
   }),
   colors: Object.freeze({
@@ -149,11 +206,21 @@ const GAME_CONFIG = Object.freeze({
     safeZoneRing: "rgba(125, 211, 252, 0.55)",
     safeZoneGlow: "rgba(125, 211, 252, 0.35)",
     safeZoneWarning: "rgba(251, 191, 36, 0.75)",
+    // Phase 9 moving walls
+    movingWallFill: "#1e1b4b",
+    movingWallEdge: "#818cf8",
+    movingWallGlow: "rgba(129, 140, 248, 0.55)",
+    movingWallStripe: "rgba(165, 180, 252, 0.55)",
+    // Phase 9 bonus orbs
+    bonusOrbCore: "#fce7f3",
+    bonusOrbMid: "#f472b6",
+    bonusOrbEdge: "#db2777",
+    bonusOrbGlow: "rgba(244, 114, 182, 0.75)",
   }),
 });
 
 /* ==========================================================================
-   LEVELS (Phase 8: Level 1 is the training arena)
+   LEVELS (Phase 9: Level 2 = Shifting Walls)
    ========================================================================== */
 
 const LEVELS = Object.freeze([
@@ -162,7 +229,12 @@ const LEVELS = Object.freeze([
     isTutorial: true,
     shrinkRate: GAME_CONFIG.tutorial.baseShrinkRate,
   },
-  { id: 2, name: "Collapse", shrinkRate: 4,  unlocked: true,  timeLimitSeconds: 40 },
+  {
+    id: 2, name: "Collapse", unlocked: true,
+    timeLimitSeconds: GAME_CONFIG.l2.timeLimitSeconds,
+    isShifting: true,
+    shrinkRate: GAME_CONFIG.l2.baseShrinkRate,
+  },
   { id: 3, name: "Pressure", shrinkRate: 8,  unlocked: true,  timeLimitSeconds: 50 },
   { id: 4, name: "Squeeze",  shrinkRate: 13, unlocked: false, timeLimitSeconds: 60 },
   { id: 5, name: "Gauntlet", shrinkRate: 18, unlocked: false, timeLimitSeconds: 70 },
@@ -173,8 +245,16 @@ function isTutorialLevel(levelId) {
   return levelId === 1;
 }
 
+function isShiftingLevel(levelId) {
+  return levelId === 2;
+}
+
+function isMovingWallLevel(levelId) {
+  return isShiftingLevel(levelId);
+}
+
 /* ==========================================================================
-   STATE MACHINE (preserved)
+   STATE MACHINE
    ========================================================================== */
 
 const GameStateEnum = Object.freeze({
@@ -199,7 +279,7 @@ const GameState = {
 };
 
 /* ==========================================================================
-   HIGH SCORE STORAGE (preserved)
+   HIGH SCORE STORAGE
    ========================================================================== */
 
 const HighScoreStorage = {
@@ -255,7 +335,7 @@ const HighScoreStorage = {
 };
 
 /* ==========================================================================
-   TRACKER (preserved + tutorial hint tracking)
+   TRACKER (with Phase 9 callout tracking)
    ========================================================================== */
 
 const tracker = {
@@ -294,18 +374,20 @@ const tracker = {
   scoredLevels: new Set(),
   highScores: [],
   bestScore: 0,
-  // Phase 8: tutorial hint progression
   tutorialHintIndex: 0,
   tutorialHintTimer: 0,
   tutorialVisible: false,
   tutorialSeen: false,
-  // Phase 8: safe-zone proximity warning
   safeZoneWarn: 0,
+  // Phase 9: level-2 intro callout
+  introTimer: 0,
+  introActive: false,
 };
 
 function resetTrackerForLevel(levelId) {
   const level = LEVELS.find((l) => l.id === levelId) || LEVELS[0];
   const isTut = isTutorialLevel(level.id);
+  const isL2 = isShiftingLevel(level.id);
 
   tracker.currentLevel = level.id;
   tracker.levelElapsedSeconds = 0;
@@ -313,16 +395,20 @@ function resetTrackerForLevel(levelId) {
   tracker.remainingSeconds = level.timeLimitSeconds;
   tracker.health = tracker.maxHealth;
 
-  // Phase 8: tutorial uses larger starting dims tracked here for HUD %
-  const startW = isTut ? GAME_CONFIG.tutorial.arenaWidth : GAME_CONFIG.arena.width;
-  const startH = isTut ? GAME_CONFIG.tutorial.arenaHeight : GAME_CONFIG.arena.height;
+  // Start dims for progress calculation
+  const startW = isTut
+    ? GAME_CONFIG.tutorial.arenaWidth
+    : GAME_CONFIG.arena.width;
+  const startH = isTut
+    ? GAME_CONFIG.tutorial.arenaHeight
+    : GAME_CONFIG.arena.height;
   tracker.arenaStartWidth = startW;
   tracker.arenaStartHeight = startH;
   tracker.arenaWidth = startW;
   tracker.arenaHeight = startH;
   tracker.shrinkProgress = 0;
   tracker.survival = 0;
-  tracker.survivalLabel = isTut ? "Training" : "Standby";
+  tracker.survivalLabel = isTut ? "Training" : (isL2 ? "Shifting" : "Standby");
   tracker.survivalTier = "safe";
   tracker.lastLevelBonus = 0;
   tracker.lastBreakdown = { clear: 0, health: 0, time: 0 };
@@ -331,12 +417,15 @@ function resetTrackerForLevel(levelId) {
   tracker.streakTimer = 0;
   tracker.survivalPopupTimer = 0;
 
-  // Phase 8: reset tutorial state
   tracker.tutorialHintIndex = 0;
   tracker.tutorialHintTimer = 0;
   tracker.tutorialVisible = isTut;
   tracker.tutorialSeen = isTut;
   tracker.safeZoneWarn = 0;
+
+  // Phase 9: level-2 intro callout
+  tracker.introActive = isL2;
+  tracker.introTimer = 0;
 }
 
 function resetTrackerForSession() {
@@ -391,8 +480,9 @@ function recomputeTracker() {
   tracker.arenaHeight = a.height;
 
   const isTut = isTutorialLevel(tracker.currentLevel);
+  const isL2 = isShiftingLevel(tracker.currentLevel);
   const startW = isTut ? GAME_CONFIG.tutorial.arenaWidth : GAME_CONFIG.arena.width;
-  const minW = isTut ? GAME_CONFIG.tutorial.minWidth : GAME_CONFIG.arena.minWidth;
+  const minW = isTut ? GAME_CONFIG.tutorial.minWidth : (isL2 ? GAME_CONFIG.l2.minWidth : GAME_CONFIG.arena.minWidth);
   const denom = Math.max(1, startW - minW);
   tracker.shrinkProgress = Math.max(0, Math.min(1, (startW - a.width) / denom));
 
@@ -410,6 +500,9 @@ function recomputeTracker() {
     tracker.survivalTier = "warning";
   } else if (isTut) {
     tracker.survivalLabel = "Safe zone";
+    tracker.survivalTier = "safe";
+  } else if (isL2) {
+    tracker.survivalLabel = "Shifting";
     tracker.survivalTier = "safe";
   } else {
     tracker.survivalLabel = "Safe";
@@ -462,12 +555,14 @@ const gameState = {
 
   obstacles: [],
   hazards: [],
+  movingWalls: [],       // Phase 9: dynamic walls
   spatialGrid: null,
 
   shake: { intensity: 0, decay: 3 },
   damageFlashTimer: 0,
   hitStopTimer: 0,
   lastHazardTick: 0,
+  lastMovingWallTick: 0,
   scoreAccumulator: 0,
 
   pickups: [],
@@ -522,8 +617,8 @@ const dom = {
   victoryScore: null, victoryTime: null, victoryHealth: null,
   victoryLevels: null, victoryNewRecord: null,
   popupLayer: null,
-  // Phase 8
   tutorialBanner: null, tutorialTitle: null, tutorialHint: null,
+  tutorialIcon: null,
 };
 
 /* ==========================================================================
@@ -611,9 +706,6 @@ function setupCanvas() {
   gameState.ctx = ctx;
 }
 
-/**
- * Phase 8: createArenaState uses tutorial dimensions for Level 1.
- */
 function createArenaState(levelId) {
   const isTut = isTutorialLevel(levelId ?? tracker.currentLevel);
   const width = isTut ? GAME_CONFIG.tutorial.arenaWidth : GAME_CONFIG.arena.width;
@@ -659,16 +751,16 @@ function initializeGameState() {
   gameState.initialized = true;
   gameState.obstacles = [];
   gameState.hazards = [];
+  gameState.movingWalls = [];
   gameState.pickups = [];
   buildObstaclesForLevel(tracker.currentLevel, arena);
+  buildMovingWallsForLevel(tracker.currentLevel, arena);
   resetTrackerForSession();
   resetTrackerForLevel(tracker.currentLevel);
 }
 
 /* ==========================================================================
-   PHASE 8 — TUTORIAL WORLD BUILDING
-   Level 1 uses a spacious 800x540 arena with two tiny obstacles and
-   zero hazards. Orbs are placed generously so the player can chain pickups.
+   PHASE 8 — TUTORIAL WORLD BUILDING (unchanged)
    ========================================================================== */
 
 function buildObstaclesForLevel(levelId, arena) {
@@ -682,28 +774,30 @@ function buildObstaclesForLevel(levelId, arena) {
   });
 
   if (isTutorialLevel(levelId)) {
-    // Phase 8: two tiny obstacles placed off-center so the player's spawn
-    // and major travel lanes stay clear.
     obstacles.push(mk(cx - 260, cy - 130, 70, 26));
     obstacles.push(mk(cx + 190, cy + 105, 70, 26));
-    // No hazards on the tutorial level.
+    // No hazards.
+  } else if (isShiftingLevel(levelId)) {
+    // Phase 9: static pinch obstacles that combine with moving walls to
+    // form narrow passages. Four small blocks create four lanes.
+    obstacles.push(mk(cx - 300, cy - 200, 90, 28));
+    obstacles.push(mk(cx + 210, cy - 200, 90, 28));
+    obstacles.push(mk(cx - 300, cy + 172, 90, 28));
+    obstacles.push(mk(cx + 210, cy + 172, 90, 28));
+    // Two central hazard tiles as incentive to keep moving.
+    hazards.push(mk(cx - 40, cy - 30, 80, 60));
+    hazards.push(mk(cx - 200, cy + 90, 80, 30));
   } else {
     switch (levelId) {
-      case 2:
-        obstacles.push(mk(cx - 220, cy - 100, 80, 36));
-        obstacles.push(mk(cx + 140, cy - 100, 80, 36));
-        obstacles.push(mk(cx - 60, cy + 60, 120, 36));
-        hazards.push(mk(cx - 140, cy - 40, 60, 80));
-        hazards.push(mk(cx + 80, cy - 40, 60, 80));
-        break;
       case 3:
-      default:
         obstacles.push(mk(cx - 240, cy - 120, 70, 40));
         obstacles.push(mk(cx + 170, cy - 120, 70, 40));
         obstacles.push(mk(cx - 240, cy + 80, 70, 40));
         obstacles.push(mk(cx + 170, cy + 80, 70, 40));
         hazards.push(mk(cx - 40, cy - 160, 80, 50));
         hazards.push(mk(cx - 40, cy + 110, 80, 50));
+        break;
+      default:
         break;
     }
   }
@@ -715,8 +809,147 @@ function buildObstaclesForLevel(levelId, arena) {
 }
 
 /**
- * Phase 8: orbs get tutorial-specific count, radius, and drift.
- * Placement avoids obstacles (no hazards in tutorial), walls, and spawn.
+ * Phase 9: spawn moving walls for Level 2.
+ * Each moving wall oscillates on its axis with a sinusoidal phase.
+ * Positions are updated each frame in updateMovingWalls().
+ */
+function buildMovingWallsForLevel(levelId, arena) {
+  gameState.movingWalls = [];
+  if (!isMovingWallLevel(levelId)) return;
+
+  const cx = arena.centerX;
+  const cy = arena.centerY;
+
+  for (const def of GAME_CONFIG.l2.walls) {
+    // Compute initial position and the amplitude-constrained rect.
+    const halfW = def.width / 2;
+    const halfH = def.height / 2;
+
+    let x, y;
+    if (def.axis === "x") {
+      const offset = Math.sin(def.phase) * def.amp;
+      x = cx + offset - halfW;
+      y = cy + def.offsetY - halfH;
+    } else {
+      const offset = Math.sin(def.phase) * def.amp;
+      y = cy + offset - halfH;
+      x = cx + def.offsetX - halfW;
+    }
+
+    gameState.movingWalls.push({
+      id: def.id,
+      axis: def.axis,
+      offsetX: def.offsetX ?? 0,
+      offsetY: def.offsetY ?? 0,
+      amp: def.amp,
+      period: def.period,
+      phase: def.phase,
+      // Static size
+      width: def.width,
+      height: def.height,
+      // Live rect (updated each frame)
+      x, y,
+      right: x + def.width,
+      bottom: y + def.height,
+      // Visual trail damping (used to draw motion streaks)
+      lastX: x,
+      lastY: y,
+      vx: 0,
+      vy: 0,
+    });
+  }
+}
+
+/**
+ * Phase 9: advance moving walls using dt. Sinusoidal position produces
+ * smooth back-and-forth sweeps. The player is pushed out if a wall
+ * sweeps over them, and takes contact damage on cooldown.
+ */
+function updateMovingWalls(dt) {
+  if (gameState.movingWalls.length === 0) return;
+
+  const cx = gameState.arena.centerX;
+  const cy = gameState.arena.centerY;
+  const p = gameState.player;
+  const now = performance.now() / 1000;
+
+  for (const wall of gameState.movingWalls) {
+    const prevX = wall.x;
+    const prevY = wall.y;
+
+    // Sinusoidal position, deterministic and frame-rate independent.
+    const s = Math.sin((now / wall.period) * Math.PI * 2 + wall.phase);
+
+    let nx, ny;
+    if (wall.axis === "x") {
+      nx = cx + s * wall.amp - wall.width / 2;
+      ny = cy + wall.offsetY - wall.height / 2;
+    } else {
+      nx = cx + wall.offsetX - wall.width / 2;
+      ny = cy + s * wall.amp - wall.height / 2;
+    }
+
+    wall.lastX = prevX;
+    wall.lastY = prevY;
+    wall.x = nx;
+    wall.y = ny;
+    wall.right = wall.x + wall.width;
+    wall.bottom = wall.y + wall.height;
+    wall.vx = (wall.x - prevX) / Math.max(1e-6, dt);
+    wall.vy = (wall.y - prevY) / Math.max(1e-6, dt);
+
+    // Push the player out if the wall swept over them.
+    if (p && rectOverlap(p, wall)) {
+      pushPlayerOutOfWall(wall, prevX, prevY);
+      // Contact damage with cooldown
+      gameState.lastMovingWallTick += dt;
+      if (gameState.lastMovingWallTick >= GAME_CONFIG.player.contactCooldown) {
+        gameState.lastMovingWallTick = 0;
+        if (p.invulnTimer <= 0) {
+          damagePlayer(10, "Crushed by a shifting wall.");
+          gameState.hitStopTimer = 0.04;
+        }
+      }
+    }
+  }
+}
+
+/**
+ * If a moving wall sweeps over the player, resolve by nudging the player
+ * out along the shortest escape axis. Prevents the "stuck inside a wall"
+ * soft-lock while keeping the crush danger.
+ */
+function pushPlayerOutOfWall(wall, prevX, prevY) {
+  const p = gameState.player;
+  if (!p) return;
+
+  // Compute overlap along each side and choose the smallest escape.
+  const overlapLeft = (p.x + p.width) - wall.x;
+  const overlapRight = (wall.x + wall.width) - p.x;
+  const overlapTop = (p.y + p.height) - wall.y;
+  const overlapBottom = (wall.y + wall.height) - p.y;
+
+  const minOverlap = Math.min(overlapLeft, overlapRight, overlapTop, overlapBottom);
+
+  if (minOverlap === overlapLeft) {
+    p.x = wall.x - p.width - 0.5;
+  } else if (minOverlap === overlapRight) {
+    p.x = wall.x + wall.width + 0.5;
+  } else if (minOverlap === overlapTop) {
+    p.y = wall.y - p.height - 0.5;
+  } else {
+    p.y = wall.y + wall.height + 0.5;
+  }
+  p.centerX = p.x + p.width / 2;
+  p.centerY = p.y + p.height / 2;
+
+  // Zero velocity along the axis we pushed.
+  if (minOverlap === overlapLeft || minOverlap === overlapRight) p.vx = 0;
+  else p.vy = 0;
+}
+
+/**
+ * Phase 9: pickups. L2 gets more orbs and bonus orbs.
  */
 function buildPickupsForLevel(levelId, arena) {
   gameState.pickups = [];
@@ -724,10 +957,19 @@ function buildPickupsForLevel(levelId, arena) {
   gameState.pickupIdCounter = 0;
 
   const isTut = isTutorialLevel(levelId);
-  const cfg = GAME_CONFIG.pickups;
-  const orbCount = isTut ? GAME_CONFIG.tutorial.orbCount : cfg.count;
-  const orbRadius = isTut ? GAME_CONFIG.tutorial.orbRadius : cfg.radius;
-  const driftSpeed = isTut ? GAME_CONFIG.tutorial.orbDriftSpeed : cfg.driftSpeed;
+  const isL2 = isShiftingLevel(levelId);
+
+  const orbCount = isTut
+    ? GAME_CONFIG.tutorial.orbCount
+    : isL2 ? GAME_CONFIG.l2.orbCount : GAME_CONFIG.pickups.count;
+  const orbRadius = isTut
+    ? GAME_CONFIG.tutorial.orbRadius
+    : isL2 ? GAME_CONFIG.l2.orbRadius : GAME_CONFIG.pickups.radius;
+  const driftSpeed = isTut
+    ? GAME_CONFIG.tutorial.orbDriftSpeed
+    : isL2 ? GAME_CONFIG.l2.orbDriftSpeed : GAME_CONFIG.pickups.driftSpeed;
+  const bonusCount = isL2 ? GAME_CONFIG.l2.bonusOrbCount : 0;
+
   const padding = 24;
   const player = gameState.player;
 
@@ -756,7 +998,7 @@ function buildPickupsForLevel(levelId, arena) {
   const maxY = arena.y + arena.height - padding;
 
   let attempts = 0;
-  while (gameState.pickups.length < orbCount && attempts < 300) {
+  while (gameState.pickups.length < orbCount && attempts < 400) {
     attempts++;
     const r = orbRadius;
     const x = minX + Math.random() * Math.max(1, (maxX - minX)) - r;
@@ -765,6 +1007,7 @@ function buildPickupsForLevel(levelId, arena) {
     if (overlapsSomething(rect)) continue;
 
     gameState.pickupIdCounter++;
+    const isBonus = isL2 && gameState.pickups.length >= orbCount - bonusCount;
     gameState.pickups.push({
       id: gameState.pickupIdCounter,
       x, y,
@@ -775,6 +1018,7 @@ function buildPickupsForLevel(levelId, arena) {
       bornAt: performance.now(),
       alive: true,
       radius: r,
+      isBonus,
     });
   }
 }
@@ -790,6 +1034,14 @@ function aabbOverlap(a, b) {
     a.y + a.height <= b.y ||
     b.y + b.height <= a.y
   );
+}
+
+/**
+ * Player rect vs obstacle-wall rect. Moving walls use the same fields,
+ * so this helper covers both.
+ */
+function rectOverlap(a, b) {
+  return aabbOverlap(a, b);
 }
 
 function circleRectOverlap(cx, cy, r, rect) {
@@ -828,6 +1080,7 @@ function rebuildSpatialGrid() {
   };
   for (const o of gameState.obstacles) insert(o, "obstacle");
   for (const h of gameState.hazards) insert(h, "hazard");
+  for (const w of gameState.movingWalls) insert(w, "obstacle");
   insert(gameState.player, "player");
   gameState.spatialGrid = grid;
 }
@@ -857,6 +1110,12 @@ function queryGrid(rect, tag) {
   return out;
 }
 
+/**
+ * Movement with collision resolution against obstacles, moving walls,
+ * and arena bounds. Moving walls participate identically to static
+ * obstacles here — the difference is they update position each frame
+ * BEFORE this function is called.
+ */
 function movePlayerWithCollision(dx, dy) {
   const p = gameState.player;
   const a = gameState.arena;
@@ -1001,12 +1260,6 @@ function drawDangerZone(ctx, arena) {
   ctx.restore();
 }
 
-/**
- * Phase 8: Safe-zone visual indicators.
- *  - Cyan dashed inset ring inside the arena
- *  - Soft cyan glow around the arena when player is well inside
- *  - Amber flash when player drifts close to the walls
- */
 function drawSafeZoneIndicator(ctx, arena) {
   const { safeZoneRing, safeZoneGlow, safeZoneWarning } = GAME_CONFIG.colors;
   const p = gameState.player;
@@ -1018,7 +1271,6 @@ function drawSafeZoneIndicator(ctx, arena) {
   const iw = Math.max(1, arena.width - inset * 2);
   const ih = Math.max(1, arena.height - inset * 2);
 
-  // Compute player distance from safe zone edges
   const pad = 34;
   const nearLeft = p.x < arena.x + pad;
   const nearRight = p.x + p.width > arena.x + arena.width - pad;
@@ -1026,15 +1278,16 @@ function drawSafeZoneIndicator(ctx, arena) {
   const nearBottom = p.y + p.height > arena.y + arena.height - pad;
   const nearEdge = nearLeft || nearRight || nearTop || nearBottom;
 
-  // Store warning strength for other renderers
-  tracker.safeZoneWarn = nearEdge ? Math.min(1, tracker.safeZoneWarn + 0.08) : Math.max(0, tracker.safeZoneWarn - 0.05);
+  tracker.safeZoneWarn = nearEdge
+    ? Math.min(1, tracker.safeZoneWarn + 0.08)
+    : Math.max(0, tracker.safeZoneWarn - 0.05);
 
   const isTut = isTutorialLevel(tracker.currentLevel);
-  if (!isTut && !GameState.isPlaying()) return;
+  const isL2 = isShiftingLevel(tracker.currentLevel);
+  if (!isTut && !isL2 && !GameState.isPlaying()) return;
 
   const t = performance.now() / 1000;
 
-  // Outer glow
   ctx.save();
   const glowAlpha = 0.35 + Math.sin(t * 1.8) * 0.15;
   ctx.strokeStyle = nearEdge ? safeZoneWarning : "rgba(125, 211, 252, " + glowAlpha + ")";
@@ -1045,7 +1298,6 @@ function drawSafeZoneIndicator(ctx, arena) {
   ctx.stroke();
   ctx.shadowBlur = 0;
 
-  // Inner dashed safe ring
   ctx.strokeStyle = nearEdge ? "rgba(251, 191, 36, 0.8)" : safeZoneRing;
   ctx.lineWidth = 1.5;
   ctx.setLineDash([8, 6]);
@@ -1053,21 +1305,15 @@ function drawSafeZoneIndicator(ctx, arena) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Corner accent ticks on the safe ring
   const tl = 14;
   ctx.strokeStyle = nearEdge ? "rgba(251, 191, 36, 0.95)" : "rgba(125, 211, 252, 0.85)";
   ctx.lineWidth = 2;
   ctx.beginPath();
-  // TL
   ctx.moveTo(ix, iy + tl); ctx.lineTo(ix, iy); ctx.lineTo(ix + tl, iy);
-  // TR
   ctx.moveTo(ix + iw - tl, iy); ctx.lineTo(ix + iw, iy); ctx.lineTo(ix + iw, iy + tl);
-  // BL
   ctx.moveTo(ix, iy + ih - tl); ctx.lineTo(ix, iy + ih); ctx.lineTo(ix + tl, iy + ih);
-  // BR
   ctx.moveTo(ix + iw - tl, iy + ih); ctx.lineTo(ix + iw, iy + ih); ctx.lineTo(ix + iw, iy + ih - tl);
   ctx.stroke();
-
   ctx.restore();
 }
 
@@ -1102,7 +1348,6 @@ function drawArena(ctx, arena) {
 
   drawCornerBrackets(ctx, arena, 14, 8, arenaBracket);
 
-  // Phase 8: safe-zone indicator drawn here
   drawSafeZoneIndicator(ctx, arena);
 
   if (GameState.isPlaying() && gameState.shrink.baseRate > 0) {
@@ -1175,8 +1420,78 @@ function drawHazards(ctx) {
   }
 }
 
+/**
+ * Phase 9: draw moving walls with motion streaks and pulsing edges.
+ */
+function drawMovingWalls(ctx) {
+  const { movingWallFill, movingWallEdge, movingWallGlow, movingWallStripe } =
+    GAME_CONFIG.colors;
+
+  for (const w of gameState.movingWalls) {
+    const t = performance.now() / 1000;
+    const speed = Math.hypot(w.vx, w.vy);
+    const glow = Math.min(1, speed / 260);
+
+    ctx.save();
+
+    // Motion trail behind the wall
+    if (Math.abs(w.x - w.lastX) > 0.5 || Math.abs(w.y - w.lastY) > 0.5) {
+      const trailX = (w.lastX + w.x) / 2;
+      const trailY = (w.lastY + w.y) / 2;
+      ctx.globalAlpha = 0.25 + glow * 0.25;
+      traceRoundedRect(ctx, trailX, trailY, w.width, w.height, 6);
+      ctx.fillStyle = movingWallStripe;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Wall body
+    traceRoundedRect(ctx, w.x, w.y, w.width, w.height, 6);
+    const g = ctx.createLinearGradient(w.x, w.y, w.x, w.y + w.height);
+    g.addColorStop(0, movingWallFill);
+    g.addColorStop(1, "#0b1020");
+    ctx.fillStyle = g;
+    ctx.fill();
+
+    // Neon edge with glow that intensifies with speed
+    ctx.shadowColor = movingWallGlow;
+    ctx.shadowBlur = 8 + glow * 12;
+    ctx.strokeStyle = movingWallEdge;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Diagonal stripes
+    ctx.save();
+    traceRoundedRect(ctx, w.x, w.y, w.width, w.height, 6);
+    ctx.clip();
+    ctx.strokeStyle = "rgba(165, 180, 252, 0.35)";
+    ctx.lineWidth = 2;
+    const offset = (t * 30) % 18;
+    ctx.beginPath();
+    if (w.width >= w.height) {
+      for (let x = -w.height; x < w.width + w.height; x += 18) {
+        ctx.moveTo(w.x + x + offset, w.y);
+        ctx.lineTo(w.x + x + offset - w.height, w.y + w.height);
+      }
+    } else {
+      for (let y = -w.width; y < w.height + w.width; y += 18) {
+        ctx.moveTo(w.x, w.y + y + offset);
+        ctx.lineTo(w.x + w.width, w.y + y + offset - w.width);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+  }
+}
+
 function drawPickups(ctx) {
-  const { orbCore, orbMid, orbEdge, orbGlow } = GAME_CONFIG.colors;
+  const {
+    orbCore, orbMid, orbEdge, orbGlow,
+    bonusOrbCore, bonusOrbMid, bonusOrbEdge, bonusOrbGlow,
+  } = GAME_CONFIG.colors;
   const t = performance.now() / 1000;
   const comboBoost = Math.min(1, (tracker.comboMultiplier - 1) / 4);
 
@@ -1186,26 +1501,39 @@ function drawPickups(ctx) {
     const cx = p.x;
     const cy = p.y + bob;
     const r = p.radius;
+    const isBonus = !!p.isBonus;
 
     ctx.save();
-    ctx.shadowColor = orbGlow;
-    ctx.shadowBlur = 14 + comboBoost * 10;
+    ctx.shadowColor = isBonus ? bonusOrbGlow : orbGlow;
+    ctx.shadowBlur = (isBonus ? 18 : 14) + comboBoost * 10;
 
     const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, r);
-    grad.addColorStop(0, orbCore);
-    grad.addColorStop(0.5, orbMid);
-    grad.addColorStop(1, orbEdge);
+    grad.addColorStop(0, isBonus ? bonusOrbCore : orbCore);
+    grad.addColorStop(0.5, isBonus ? bonusOrbMid : orbMid);
+    grad.addColorStop(1, isBonus ? bonusOrbEdge : orbEdge);
     ctx.fillStyle = grad;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.shadowBlur = 0;
-    ctx.strokeStyle = "rgba(254, 243, 199, 0.8)";
+    ctx.strokeStyle = isBonus
+      ? "rgba(252, 231, 243, 0.9)"
+      : "rgba(254, 243, 199, 0.8)";
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
     ctx.stroke();
+
+    // Bonus orbs get a spinning ring accent
+    if (isBonus) {
+      ctx.strokeStyle = "rgba(244, 114, 182, 0.75)";
+      ctx.lineWidth = 2;
+      const spin = t * 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 5, spin, spin + Math.PI * 1.3);
+      ctx.stroke();
+    }
 
     if (comboBoost > 0.02) {
       ctx.strokeStyle = "rgba(168, 85, 247, " + (0.6 * comboBoost) + ")";
@@ -1336,6 +1664,9 @@ function drawDebugOverlay(ctx) {
   for (const o of gameState.obstacles) ctx.strokeRect(o.x, o.y, o.width, o.height);
   ctx.strokeStyle = "rgba(249, 115, 22, 0.9)";
   for (const h of gameState.hazards) ctx.strokeRect(h.x, h.y, h.width, h.height);
+  // Phase 9: moving walls
+  ctx.strokeStyle = "rgba(129, 140, 248, 1)";
+  for (const w of gameState.movingWalls) ctx.strokeRect(w.x, w.y, w.width, w.height);
   ctx.strokeStyle = "rgba(251, 191, 36, 0.9)";
   for (const pk of gameState.pickups) {
     if (!pk.alive) continue;
@@ -1369,6 +1700,7 @@ function render() {
   drawArena(ctx, arena);
   drawHazards(ctx);
   drawObstacles(ctx);
+  drawMovingWalls(ctx);
   drawPickups(ctx);
   drawPlayer(ctx, player);
   drawDebugOverlay(ctx);
@@ -1401,19 +1733,22 @@ function getCurrentShrinkRate() {
   return Math.min(GAME_CONFIG.shrink.max, effectiveBase + bonus);
 }
 
-/**
- * Phase 8: tutorial-specific escalation. Slower interval, smaller bonus,
- * lower hard cap.
- */
 function updateShrinkEscalation(dt) {
   const s = gameState.shrink;
   const isTut = isTutorialLevel(tracker.currentLevel);
+  const isL2 = isShiftingLevel(tracker.currentLevel);
   const cfg = GAME_CONFIG.shrink;
   if (s.baseRate <= 0) return;
 
-  const interval = isTut ? GAME_CONFIG.tutorial.escalationInterval : cfg.escalationInterval;
-  const bonus = isTut ? GAME_CONFIG.tutorial.escalationBonus : cfg.escalationBonus;
-  const maxRate = isTut ? GAME_CONFIG.tutorial.maxShrinkRate : cfg.max;
+  const interval = isTut
+    ? GAME_CONFIG.tutorial.escalationInterval
+    : isL2 ? GAME_CONFIG.l2.escalationInterval : cfg.escalationInterval;
+  const bonus = isTut
+    ? GAME_CONFIG.tutorial.escalationBonus
+    : isL2 ? GAME_CONFIG.l2.escalationBonus : cfg.escalationBonus;
+  const maxRate = isTut
+    ? GAME_CONFIG.tutorial.maxShrinkRate
+    : isL2 ? GAME_CONFIG.l2.maxShrinkRate : cfg.max;
   const maxStage = Math.ceil((maxRate - s.baseRate) / Math.max(0.01, bonus));
 
   if (s.stage >= maxStage) {
@@ -1443,17 +1778,19 @@ function updateShrinkEscalation(dt) {
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 
-/**
- * Phase 8: applyArenaShrink uses tutorial minimums for Level 1.
- */
 function applyArenaShrink(dt) {
   const a = gameState.arena;
   const rate = getCurrentShrinkRate();
   if (rate <= 0) return;
 
   const isTut = isTutorialLevel(tracker.currentLevel);
-  const minW = isTut ? GAME_CONFIG.tutorial.minWidth : GAME_CONFIG.arena.minWidth;
-  const minH = isTut ? GAME_CONFIG.tutorial.minHeight : GAME_CONFIG.arena.minHeight;
+  const isL2 = isShiftingLevel(tracker.currentLevel);
+  const minW = isTut
+    ? GAME_CONFIG.tutorial.minWidth
+    : isL2 ? GAME_CONFIG.l2.minWidth : GAME_CONFIG.arena.minWidth;
+  const minH = isTut
+    ? GAME_CONFIG.tutorial.minHeight
+    : isL2 ? GAME_CONFIG.l2.minHeight : GAME_CONFIG.arena.minHeight;
 
   const amount = rate * dt;
   const newW = Math.max(minW, a.width - amount * 2);
@@ -1485,7 +1822,7 @@ function updateDangerState() {
 }
 
 /* ==========================================================================
-   PICKUP UPDATE + COLLECTION
+   PICKUPS
    ========================================================================== */
 
 function updatePickups(dt) {
@@ -1497,10 +1834,13 @@ function updatePickups(dt) {
   };
   const pcx = player.centerX;
   const pcy = player.centerY;
+
   const isTut = isTutorialLevel(tracker.currentLevel);
-  const collectR = player.width / 2 + (isTut
+  const isL2 = isShiftingLevel(tracker.currentLevel);
+  const bonusGrab = isTut
     ? GAME_CONFIG.tutorial.pickupCollectRadiusBonus
-    : 6);
+    : isL2 ? GAME_CONFIG.l2.pickupCollectRadiusBonus : 6;
+  const collectR = player.width / 2 + bonusGrab;
 
   for (const p of gameState.pickups) {
     if (!p.alive) continue;
@@ -1513,7 +1853,9 @@ function updatePickups(dt) {
     if (p.y < arena.y + margin) { p.y = arena.y + margin; p.vy = Math.abs(p.vy); }
     if (p.y > arena.y + arena.height - margin) { p.y = arena.y + arena.height - margin; p.vy = -Math.abs(p.vy); }
 
-    for (const o of gameState.obstacles) {
+    // Bounce off static obstacles AND moving walls.
+    const colliders = gameState.obstacles.concat(gameState.movingWalls);
+    for (const o of colliders) {
       if (circleRectOverlap(p.x, p.y, p.radius, o)) {
         const closestX = Math.max(o.x, Math.min(p.x, o.x + o.width));
         const closestY = Math.max(o.y, Math.min(p.y, o.y + o.height));
@@ -1565,13 +1907,17 @@ function collectPickup(pickup) {
     1 + (tracker.streak - 1) * cfg.orbComboStep
   );
 
-  const gained = Math.round(cfg.orbBasePoints * tracker.comboMultiplier);
+  // Phase 9: bonus orbs are worth more
+  const base = pickup.isBonus
+    ? GAME_CONFIG.scoring.l2BonusOrbPoints
+    : cfg.orbBasePoints;
+  const gained = Math.round(base * tracker.comboMultiplier);
+
   addScore(gained, "pickup", {
     x: pickup.x,
     y: pickup.y,
-    label: "+" + gained + (tracker.comboMultiplier > 1
-      ? " ×" + tracker.comboMultiplier.toFixed(1)
-      : ""),
+    label: (pickup.isBonus ? "BONUS " : "") + "+" + gained +
+      (tracker.comboMultiplier > 1 ? " ×" + tracker.comboMultiplier.toFixed(1) : ""),
   });
 
   if (tracker.streak > 0 && tracker.streak % cfg.streakBonusEvery === 0) {
@@ -1582,12 +1928,9 @@ function collectPickup(pickup) {
     });
   }
 
-  // Phase 8: on the tutorial, advance hint if the player has just grabbed
-  // their first orb.
   if (isTutorialLevel(tracker.currentLevel) &&
       tracker.tutorialHintIndex < 2 &&
       gameState.collectedPickupIds.size >= 1) {
-    // We jump to the "shrink" hint (index 3 is "shrink")
     if (tracker.tutorialHintIndex < 3) {
       tracker.tutorialHintIndex = 3;
       tracker.tutorialHintTimer = 0;
@@ -1612,13 +1955,13 @@ function updateStreak(dt) {
 }
 
 /* ==========================================================================
-   PHASE 8: TUTORIAL HINT PROGRESSION
+   TUTORIAL HINTS + LEVEL 2 CALLOUT
    ========================================================================== */
 
 function updateTutorialHints(dt) {
   if (!isTutorialLevel(tracker.currentLevel)) {
     tracker.tutorialVisible = false;
-    hideTutorialBanner();
+    if (!tracker.introActive) hideTutorialBanner();
     return;
   }
 
@@ -1631,7 +1974,6 @@ function updateTutorialHints(dt) {
   const hint = hints[tracker.tutorialHintIndex];
   if (!hint) return;
 
-  // Advance after `duration` seconds
   if (tracker.tutorialHintTimer >= hint.duration) {
     if (tracker.tutorialHintIndex < hints.length - 1) {
       tracker.tutorialHintIndex += 1;
@@ -1639,11 +1981,34 @@ function updateTutorialHints(dt) {
     }
   }
 
-  // Show the banner in the DOM
   if (dom.tutorialBanner) {
     dom.tutorialBanner.classList.remove("is-hidden");
+    if (dom.tutorialIcon) dom.tutorialIcon.textContent = "🎓";
     if (dom.tutorialTitle) dom.tutorialTitle.textContent = hint.title;
     if (dom.tutorialHint) dom.tutorialHint.textContent = hint.text;
+  }
+}
+
+/**
+ * Phase 9: brief Level 2 intro callout reuses the tutorial banner surface.
+ */
+function updateL2IntroCallout(dt) {
+  if (!isShiftingLevel(tracker.currentLevel)) return;
+  if (!tracker.introActive) return;
+
+  const intro = GAME_CONFIG.l2.intro;
+  tracker.introTimer += dt;
+
+  if (dom.tutorialBanner) {
+    dom.tutorialBanner.classList.remove("is-hidden");
+    if (dom.tutorialIcon) dom.tutorialIcon.textContent = "🧱";
+    if (dom.tutorialTitle) dom.tutorialTitle.textContent = intro.title;
+    if (dom.tutorialHint) dom.tutorialHint.textContent = intro.text;
+  }
+
+  if (tracker.introTimer >= intro.duration) {
+    tracker.introActive = false;
+    hideTutorialBanner();
   }
 }
 
@@ -1681,8 +2046,9 @@ function update(deltaTimeSeconds) {
     spawnScorePopup("+" + amount, px, py, "survival");
   }
 
-  // Phase 8: tutorial hints
+  // Phase 8/9: hint overlays
   updateTutorialHints(dt);
+  updateL2IntroCallout(dt);
 
   const p = gameState.player;
   const a = gameState.arena;
@@ -1693,6 +2059,7 @@ function update(deltaTimeSeconds) {
     updateFeedbackTimers(dt);
     updateStreak(dt);
     updatePickups(dt);
+    updateMovingWalls(dt);   // keep walls moving even during hit-stop
     recomputeTracker();
     renderHud();
     return;
@@ -1711,6 +2078,10 @@ function update(deltaTimeSeconds) {
   else if (p.vy > targetVY) p.vy = Math.max(targetVY, p.vy - stepY);
   if (Math.abs(p.vx) < 4 && !input.active) p.vx = 0;
   if (Math.abs(p.vy) < 4 && !input.active) p.vy = 0;
+
+  // Phase 9: move walls BEFORE player collision so we collide against
+  // their new positions this frame.
+  updateMovingWalls(dt);
 
   rebuildSpatialGrid();
   const dx = p.vx * dt, dy = p.vy * dt;
@@ -1757,7 +2128,7 @@ function update(deltaTimeSeconds) {
     return;
   }
 
-  // Hazard damage (tutorial has none)
+  // Hazard damage
   gameState.lastHazardTick += dt;
   if (gameState.lastHazardTick >= cfg.contactCooldown) {
     const candidates = queryGrid(
@@ -1865,7 +2236,10 @@ function startSessionAtLevel(levelId) {
   resetWorldForLevel(levelId);
   buildPickupsForLevel(levelId, gameState.arena);
   GameState.enter(GameStateEnum.PLAYING);
-  updateStatus("Playing • Level " + levelId + (isTutorialLevel(levelId) ? " (Training)" : ""), "is-ready");
+  const suffix = isTutorialLevel(levelId)
+    ? " (Training)"
+    : isShiftingLevel(levelId) ? " (Shifting Walls)" : "";
+  updateStatus("Playing • Level " + levelId + suffix, "is-ready");
 }
 
 function resetWorldForLevel(levelId) {
@@ -1879,20 +2253,23 @@ function resetWorldForLevel(levelId) {
   gameState.damageFlashTimer = 0;
   gameState.shake.intensity = 0;
   gameState.lastHazardTick = 0;
+  gameState.lastMovingWallTick = 0;
   gameState.scoreAccumulator = 0;
   gameState.collectedPickupIds.clear();
   gameState.pickups = [];
+  gameState.movingWalls = [];
   buildObstaclesForLevel(levelId, arena);
+  buildMovingWallsForLevel(levelId, arena);
   rebuildSpatialGrid();
 
   const level = LEVELS.find((l) => l.id === levelId);
   const isTut = isTutorialLevel(levelId);
+  const isL2 = isShiftingLevel(levelId);
 
-  // Phase 8: tutorial base rate honours its own slow starting value.
   let baseRate;
-  if (isTut) {
-    baseRate = GAME_CONFIG.tutorial.baseShrinkRate;
-  } else {
+  if (isTut) baseRate = GAME_CONFIG.tutorial.baseShrinkRate;
+  else if (isL2) baseRate = GAME_CONFIG.l2.baseShrinkRate;
+  else {
     baseRate = appState.shrinkSpeed;
     if (level && level.shrinkRate > 0) {
       baseRate = Math.max(level.shrinkRate, appState.shrinkSpeed);
@@ -1928,15 +2305,13 @@ function triggerGameOver(reason) {
   playGameOverSound();
 }
 
-/**
- * Phase 8: level completion uses tutorial-specific banner + messaging.
- */
 function triggerLevelComplete() {
   if (!GameState.isPlaying()) return;
   if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
 
   const levelId = tracker.currentLevel;
   const isTut = isTutorialLevel(levelId);
+  const isL2 = isShiftingLevel(levelId);
 
   if (!tracker.scoredLevels.has(levelId)) {
     const level = LEVELS.find((l) => l.id === levelId);
@@ -1966,14 +2341,17 @@ function triggerLevelComplete() {
 
   const health = Math.max(0, Math.round(tracker.health));
 
-  // Phase 8: tutorial-specific messaging
   if (dom.levelCompleteTitle) {
-    dom.levelCompleteTitle.textContent = isTut ? "Training Complete!" : "Level Complete";
+    dom.levelCompleteTitle.textContent = isTut
+      ? "Training Complete!"
+      : "Level Complete";
   }
   if (dom.levelCompleteSubtitle) {
     const level = LEVELS.find((l) => l.id === levelId);
     if (isTut) {
       dom.levelCompleteSubtitle.textContent = "You mastered the shrinking mechanic. The arena awaits!";
+    } else if (isL2) {
+      dom.levelCompleteSubtitle.textContent = "You threaded the shifting walls. The arena tightens!";
     } else {
       dom.levelCompleteSubtitle.textContent = level
         ? "Level " + level.id + " — " + level.name + " cleared!"
@@ -2209,6 +2587,9 @@ function gameLoop(timestamp) {
     if (gameState.player) gameState.player.animTime += deltaTimeSeconds;
     updateShrinkEscalation(deltaTimeSeconds);
     updateFeedbackTimers(deltaTimeSeconds);
+    // Phase 9: keep walls visually moving when paused/menu so the world
+    // doesn't look frozen behind the pause overlay.
+    updateMovingWalls(deltaTimeSeconds);
     recomputeTracker();
     renderHud();
   }
@@ -2428,7 +2809,7 @@ function actionNextLevel() {
 function actionMainMenu() {
   GameState.enter(GameStateEnum.MENU);
   showScreen("main", false);
-  updateStatus("Phase 8 • Ready", "is-ready");
+  updateStatus("Phase 9 • Ready", "is-ready");
   playUiClick();
 }
 
@@ -2468,7 +2849,7 @@ function showMenu() {
 }
 
 /* ==========================================================================
-   LEVEL GRID
+   LEVEL GRID (with Phase 9 shifting-wall styling)
    ========================================================================== */
 
 function buildLevelGrid() {
@@ -2477,15 +2858,20 @@ function buildLevelGrid() {
   for (const level of LEVELS) {
     const unlocked = appState.unlockedLevelIds.has(level.id);
     const isTut = isTutorialLevel(level.id);
+    const isShift = isShiftingLevel(level.id);
     const card = document.createElement("button");
     card.type = "button";
     card.className = "level-card" +
       (unlocked ? "" : " is-locked") +
-      (isTut ? " is-tutorial" : "");
+      (isTut ? " is-tutorial" : "") +
+      (isShift ? " is-shifting" : "");
     card.dataset.level = String(level.id);
     card.disabled = !unlocked;
+    let symbol = String(level.id);
+    if (isTut) symbol = "🎓";
+    else if (isShift) symbol = "🧱";
     card.innerHTML =
-      '<span class="level-num">' + (isTut ? "🎓" : level.id) + "</span>" +
+      '<span class="level-num">' + symbol + "</span>" +
       '<span class="level-name">' + level.name + "</span>" +
       (!unlocked ? '<span class="level-lock">🔒</span>' : "");
     card.addEventListener("click", () => {
@@ -2717,8 +3103,8 @@ function setupMenuEvents() {
     const apply = (v) => {
       appState.shrinkSpeed = Math.max(GAME_CONFIG.shrink.min, Math.min(GAME_CONFIG.shrink.max, Number(v)));
       syncShrinkUi();
-      // Tutorial overrides slider with its own slow base
-      if (!isTutorialLevel(tracker.currentLevel) && gameState.shrink) {
+      const isLvlSpecial = isTutorialLevel(tracker.currentLevel) || isShiftingLevel(tracker.currentLevel);
+      if (!isLvlSpecial && gameState.shrink) {
         gameState.shrink.baseRate = appState.shrinkSpeed;
       }
     };
@@ -2820,10 +3206,10 @@ function cacheDom() {
   dom.damageFlash = document.getElementById("damageFlash");
   dom.dangerBanner = document.getElementById("dangerBanner");
 
-  // Phase 8
   dom.tutorialBanner = document.getElementById("tutorialBanner");
   dom.tutorialTitle = document.getElementById("tutorialTitle");
   dom.tutorialHint = document.getElementById("tutorialHint");
+  dom.tutorialIcon = document.getElementById("tutorialIcon");
   dom.tutorialCongrats = document.getElementById("tutorialCongrats");
   dom.levelCompleteTitle = document.getElementById("levelCompleteTitle");
 
@@ -2912,7 +3298,7 @@ function initGame() {
     if (dom.screens.main) dom.screens.main.classList.add("is-active");
 
     GameState.current = GameStateEnum.MENU;
-    updateStatus("Phase 8 • Ready", "is-ready");
+    updateStatus("Phase 9 • Ready", "is-ready");
     startGameLoop();
   } catch (error) {
     gameState.isRunning = false;

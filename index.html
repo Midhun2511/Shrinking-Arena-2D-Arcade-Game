@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 8</title>
+  <title>Shrinking Arena — Phase 9</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -70,7 +70,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v8.0</span>
+              <span class="menu-version">v9.0</span>
             </div>
           </div>
         </div>
@@ -136,10 +136,10 @@
               </div>
             </div>
             <div class="info-tip">
-              <strong>Scoring:</strong> Earn +10/s while surviving. Collect <strong>gold orbs</strong> for +50 base, which multiplies your combo (up to ×5). Chain pickups within 2.5s to build a streak. Clear a level for a flat 250 bonus plus health &amp; time rewards.
+              <strong>Scoring:</strong> Earn +10/s while surviving. Collect <strong>gold orbs</strong> for +50 base, multiplied by your combo (up to ×5). Chain pickups within 2.5s to build a streak. Clear a level for a flat 250 bonus plus health &amp; time rewards.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Warning:</strong> Taking damage breaks your combo. Grab orbs in quick succession — the combo meter decays fast!
+              <strong>Shifting Walls (Level 2):</strong> Grey walls slide back and forth. Watch their pattern — if a wall catches you against an edge, you'll be crushed. Thread the narrow gaps!
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -293,7 +293,6 @@
             <h2 class="screen-title screen-title--success" id="levelCompleteTitle">Level Complete</h2>
             <p class="gameover-reason" id="levelCompleteSubtitle">You survived the collapse!</p>
 
-            <!-- Phase 8: first-time tutorial congratulate banner -->
             <div id="tutorialCongrats" class="tutorial-congrats is-hidden">
               <span class="tutorial-congrats-icon">🎓</span>
               <div>
@@ -491,9 +490,9 @@
         </div>
       </div>
 
-      <!-- Phase 8: In-canvas tutorial banner -->
+      <!-- Phase 8: In-canvas tutorial banner (also used for L2 callouts) -->
       <div id="tutorialBanner" class="tutorial-banner is-hidden" aria-live="polite">
-        <div class="tutorial-icon">🎓</div>
+        <div class="tutorial-icon" id="tutorialIcon">🎓</div>
         <div class="tutorial-text">
           <strong id="tutorialTitle">Welcome to Training!</strong>
           <p id="tutorialHint">Move with W A S D or arrow keys.</p>
