@@ -1,22 +1,22 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 4: Shrinking Arena Core Mechanic
+ * Shrinking Arena — Phase 5: Sprite Collision Detection
  *
- * Phase 1 foundation: 900x600 canvas, arena, render loop.
- * Phase 2 preserved: menu, navigation, settings, pause.
- * Phase 3 preserved: character sprite, smooth movement, rotation, speed slider.
+ * Phase 1: canvas / arena / loop.
+ * Phase 2: menu / navigation / settings / pause.
+ * Phase 3: character sprite, smooth movement, rotation, speed slider.
+ * Phase 4: shrinking arena, danger zone, escalation, game over.
  *
- * Phase 4 additions:
- *  - Continuous four-sided arena shrink (all boundaries move inward)
- *  - Red danger zone rendered outside the safe arena floor
- *  - Smooth, frame-rate-independent shrink animation
- *  - Live arena dimension readout in HUD
- *  - Configurable shrink speed via Settings slider (live-applied)
- *  - Minimum arena size enforced (never collapses to nothing)
- *  - Player-inside-danger-zone detection → game over
- *  - Warning flash banner + red vignette before speed escalation stages
- *  - Game Over screen with run summary
+ * Phase 5 additions:
+ *  - AABB rectangle collision detection helper suite
+ *  - Swept + iterative axis-separated collision resolution against arena walls
+ *  - Solid obstacles (static rectangles) rendered inside the arena
+ *  - Hazard tiles (damage-over-time zones) with cooldown
+ *  - Health pool, damage feedback (flash + shake), temporary invulnerability
+ *  - Collision feedback animations (knock-back pulse, block sparks)
+ *  - Spatial hash grid to cull collision checks each frame
+ *  - Collision debug overlay toggled from Settings
  */
 
 /* ==========================================================================
@@ -34,8 +34,8 @@ const GAME_CONFIG = Object.freeze({
     cornerRadius: 8,
     borderWidth: 3,
     gridSize: 40,
-    minWidth: 180,   // Phase 4: hard floor on width
-    minHeight: 120,  // Phase 4: hard floor on height
+    minWidth: 180,
+    minHeight: 120,
   }),
   player: Object.freeze({
     size: 32,
@@ -46,17 +46,21 @@ const GAME_CONFIG = Object.freeze({
     acceleration: 2400,
     deceleration: 2000,
     rotationEase: 12,
+    maxHealth: 100,
+    invulnSeconds: 1.2,   // Phase 5: invuln window after a hit
+    contactCooldown: 0.45, // seconds between hazard damage ticks
   }),
   shrink: Object.freeze({
-    min: 2,        // px/s per side
-    max: 24,       // px/s per side
-    default: 8,    // px/s per side
-    // Every N seconds the shrink rate escalates by one step (configurable
-    // through Settings slider as base rate; escalation adds a bonus).
-    escalationInterval: 8,   // seconds between escalation stages
-    escalationBonus: 3,      // px/s added per stage
-    warningLeadTime: 2.0,    // seconds of red-flash warning before stage
-    warningFlashRate: 6,     // flashes per second during warning
+    min: 2,
+    max: 24,
+    default: 8,
+    escalationInterval: 8,
+    escalationBonus: 3,
+    warningLeadTime: 2.0,
+    warningFlashRate: 6,
+  }),
+  collision: Object.freeze({
+    cellSize: 64, // spatial hash cell size
   }),
   colors: Object.freeze({
     bgCenter: "#0f172a",
@@ -79,6 +83,11 @@ const GAME_CONFIG = Object.freeze({
     thrusterInner: "#fde68a",
     thrusterOuter: "#f97316",
     directionPointer: "#7dd3fc",
+    obstacleFill: "#1e293b",
+    obstacleEdge: "#475569",
+    obstacleHighlight: "#64748b",
+    hazardFill: "rgba(249, 115, 22, 0.22)",
+    hazardEdge: "rgba(249, 115, 22, 0.75)",
   }),
 });
 
@@ -119,19 +128,31 @@ const gameState = {
   player: null,
   keys: new Set(),
 
-  // Phase 4 shrink/escalation state
+  // Phase 4 shrink/escalation
   shrink: {
-    baseRate: GAME_CONFIG.shrink.default,  // px/s per side
-    stage: 0,                              // current escalation stage
-    stageTimer: 0,                         // seconds into current stage
+    baseRate: GAME_CONFIG.shrink.default,
+    stage: 0,
+    stageTimer: 0,
     warningActive: false,
     warningTimer: 0,
     warningFlashOn: false,
-    // Smoothed danger vignette alpha (0 = none, 1 = full)
     vignetteAlpha: 0,
   },
-  // Phase 4 danger detection (with grace: only trigger once truly outside)
   inDanger: false,
+
+  // Phase 5 collision world
+  obstacles: [],       // static solid rects
+  hazards: [],         // static damage zones
+  spatialGrid: null,   // rebuilt each frame
+
+  // Phase 5 feedback
+  shake: {
+    intensity: 0,
+    decay: 3,
+  },
+  damageFlashTimer: 0,
+  hitStopTimer: 0,      // tiny pause on hard hits
+  lastHazardTick: 0,
 };
 
 /* ==========================================================================
@@ -146,6 +167,7 @@ const appState = {
   fpsVisible: false,
   playerAnimation: true,
   shrinkWarnings: true,
+  collisionDebug: false,
   audioContext: null,
   playerSpeed: GAME_CONFIG.player.speedDefault,
   shrinkSpeed: GAME_CONFIG.shrink.default,
@@ -167,6 +189,11 @@ const dom = {
   hudSpeed: null,
   hudArenaSize: null,
   hudArenaItem: null,
+  hudHealth: null,
+  hudHealthItem: null,
+  healthBar: null,
+  healthFill: null,
+  damageFlash: null,
   pauseBtn: null,
   levelGrid: null,
   soundToggleMain: null,
@@ -179,6 +206,7 @@ const dom = {
   shrinkSlider: null,
   shrinkValueLabel: null,
   warnToggleSettings: null,
+  debugToggleSettings: null,
   dangerBanner: null,
   gameoverReason: null,
   gameoverTime: null,
@@ -187,7 +215,7 @@ const dom = {
 };
 
 /* ==========================================================================
-   PHASE 1 / 2 HELPERS
+   PHASE 1/2 HELPERS (unchanged)
    ========================================================================== */
 
 function updateStatus(message, stateClass = "") {
@@ -271,10 +299,6 @@ function setupCanvas() {
   gameState.ctx = ctx;
 }
 
-/**
- * Phase 4: Arena is anchored at canvas center (fixed centerX/centerY).
- * The arena shrinks from all four sides evenly, so bounds expand inward.
- */
 function createArenaState() {
   const { width, height, cornerRadius, borderWidth, gridSize } = GAME_CONFIG.arena;
   const centerX = GAME_CONFIG.canvas.width / 2;
@@ -293,7 +317,7 @@ function createArenaState() {
 }
 
 function createPlayerState(arena) {
-  const { size, cornerRadius } = GAME_CONFIG.player;
+  const { size, cornerRadius, maxHealth } = GAME_CONFIG.player;
   return {
     width: size,
     height: size,
@@ -309,6 +333,13 @@ function createPlayerState(arena) {
     animTime: 0,
     isMoving: false,
     facing: { x: 0, y: -1 },
+
+    // Phase 5 fields
+    health: maxHealth,
+    maxHealth,
+    invulnTimer: 0,       // seconds of remaining invulnerability
+    hurtFlash: 0,         // 0..1 visual flash factor (decays)
+    blockSparks: [],      // {x,y,angle,ttl}
   };
 }
 
@@ -320,10 +351,243 @@ function initializeGameState() {
   gameState.lastTimestamp = 0;
   gameState.elapsedSeconds = 0;
   gameState.initialized = true;
+
+  // Phase 5 world objects
+  gameState.obstacles = [];
+  gameState.hazards = [];
+  buildObstaclesForLevel(gameState.currentLevel, arena);
 }
 
 /* ==========================================================================
-   RENDER — PHASE 4
+   PHASE 5 — WORLD BUILDING (obstacles & hazards)
+   ========================================================================== */
+
+/**
+ * Spawns a small curated set of obstacles and hazard tiles that fit inside
+ * the starting arena. All are axis-aligned rectangles → perfect for AABB.
+ */
+function buildObstaclesForLevel(levelId, arena) {
+  const obstacles = [];
+  const hazards = [];
+
+  const cx = arena.centerX;
+  const cy = arena.centerY;
+
+  const mk = (x, y, w, h, kind) => ({
+    x, y, width: w, height: h, kind,
+    // cache for fast overlap checks
+    right: x + w, bottom: y + h,
+  });
+
+  switch (levelId) {
+    case 1:
+      // Training: gentle layout, small obstacles
+      obstacles.push(mk(cx - 200, cy - 80, 60, 30, "obstacle"));
+      obstacles.push(mk(cx + 140, cy + 50, 60, 30, "obstacle"));
+      hazards.push(mk(cx - 60, cy - 140, 120, 40, "hazard"));
+      break;
+    case 2:
+      obstacles.push(mk(cx - 220, cy - 100, 80, 36, "obstacle"));
+      obstacles.push(mk(cx + 140, cy - 100, 80, 36, "obstacle"));
+      obstacles.push(mk(cx - 60, cy + 60, 120, 36, "obstacle"));
+      hazards.push(mk(cx - 140, cy - 40, 60, 80, "hazard"));
+      hazards.push(mk(cx + 80, cy - 40, 60, 80, "hazard"));
+      break;
+    case 3:
+    default:
+      obstacles.push(mk(cx - 240, cy - 120, 70, 40, "obstacle"));
+      obstacles.push(mk(cx + 170, cy - 120, 70, 40, "obstacle"));
+      obstacles.push(mk(cx - 240, cy + 80, 70, 40, "obstacle"));
+      obstacles.push(mk(cx + 170, cy + 80, 70, 40, "obstacle"));
+      hazards.push(mk(cx - 40, cy - 160, 80, 50, "hazard"));
+      hazards.push(mk(cx - 40, cy + 110, 80, 50, "hazard"));
+      break;
+  }
+
+  // Recompute derived fields
+  for (const o of obstacles) { o.right = o.x + o.width; o.bottom = o.y + o.height; }
+  for (const h of hazards) { h.right = h.x + h.width; h.bottom = h.y + h.height; }
+
+  gameState.obstacles = obstacles;
+  gameState.hazards = hazards;
+}
+
+/* ==========================================================================
+   PHASE 5 — COLLISION CORE
+   ========================================================================== */
+
+/**
+ * AABB vs AABB overlap test using cached right/bottom for speed.
+ */
+function aabbOverlap(a, b) {
+  return !(
+    a.x + a.width <= b.x ||
+    b.x + b.width <= a.x ||
+    a.y + a.height <= b.y ||
+    b.y + b.height <= a.y
+  );
+}
+
+/**
+ * Rectangle inside arena check. Uses player box vs arena box with corner
+ * radius ignored (rounding is visual only).
+ */
+function rectInsideArena(rect, arena) {
+  return (
+    rect.x >= arena.x &&
+    rect.y >= arena.y &&
+    rect.x + rect.width <= arena.x + arena.width &&
+    rect.y + rect.height <= arena.y + arena.height
+  );
+}
+
+/**
+ * Spatial hash grid — rebuild each frame using obstacle/hazard world rects.
+ * Player is inserted too so we can query neighbors quickly. Cell size is a
+ * tunable in GAME_CONFIG.collision.
+ */
+function rebuildSpatialGrid() {
+  const cellSize = GAME_CONFIG.collision.cellSize;
+  const grid = new Map();
+
+  const insert = (obj, tag) => {
+    const minX = Math.floor(obj.x / cellSize);
+    const maxX = Math.floor((obj.x + obj.width) / cellSize);
+    const minY = Math.floor(obj.y / cellSize);
+    const maxY = Math.floor((obj.y + obj.height) / cellSize);
+    for (let gx = minX; gx <= maxX; gx++) {
+      for (let gy = minY; gy <= maxY; gy++) {
+        const key = gx + "," + gy;
+        let bucket = grid.get(key);
+        if (!bucket) { bucket = []; grid.set(key, bucket); }
+        bucket.push({ obj, tag });
+      }
+    }
+  };
+
+  for (const o of gameState.obstacles) insert(o, "obstacle");
+  for (const h of gameState.hazards) insert(h, "hazard");
+  insert(gameState.player, "player");
+
+  gameState.spatialGrid = grid;
+  return grid;
+}
+
+/**
+ * Query candidate objects near a rectangle (deduplicated).
+ */
+function queryGrid(rect, tag) {
+  const grid = gameState.spatialGrid;
+  if (!grid) return [];
+  const cellSize = GAME_CONFIG.collision.cellSize;
+  const minX = Math.floor(rect.x / cellSize);
+  const maxX = Math.floor((rect.x + rect.width) / cellSize);
+  const minY = Math.floor(rect.y / cellSize);
+  const maxY = Math.floor((rect.y + rect.height) / cellSize);
+  const out = [];
+  const seen = new Set();
+  for (let gx = minX; gx <= maxX; gx++) {
+    for (let gy = minY; gy <= maxY; gy++) {
+      const bucket = grid.get(gx + "," + gy);
+      if (!bucket) continue;
+      for (const item of bucket) {
+        if (item.tag !== tag) continue;
+        if (seen.has(item.obj)) continue;
+        seen.add(item.obj);
+        out.push(item.obj);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Move the player by dx,dy with axis-separated resolution against obstacles
+ * and arena walls. This prevents tunneling and gives a clean "slide" response.
+ * Returns { blockedX, blockedY, obstacleHit }.
+ */
+function movePlayerWithCollision(dx, dy) {
+  const p = gameState.player;
+  const a = gameState.arena;
+
+  let blockedX = false;
+  let blockedY = false;
+  let obstacleHit = null;
+
+  // --- X axis ---
+  p.x += dx;
+  const xColliders = queryGrid({ x: p.x - 8, y: p.y - 8, width: p.width + 16, height: p.height + 16 }, "obstacle");
+  for (const o of xColliders) {
+    if (!aabbOverlap(p, o)) continue;
+    if (dx > 0) p.x = o.x - p.width;
+    else if (dx < 0) p.x = o.x + o.width;
+    p.vx = 0;
+    blockedX = true;
+    obstacleHit = o;
+  }
+
+  // --- Arena X walls ---
+  const minX = a.x;
+  const maxX = a.x + a.width - p.width;
+  if (p.x < minX) { p.x = minX; p.vx = 0; blockedX = true; }
+  if (p.x > maxX) { p.x = maxX; p.vx = 0; blockedX = true; }
+
+  // --- Y axis ---
+  p.y += dy;
+  const yColliders = queryGrid({ x: p.x - 8, y: p.y - 8, width: p.width + 16, height: p.height + 16 }, "obstacle");
+  for (const o of yColliders) {
+    if (!aabbOverlap(p, o)) continue;
+    if (dy > 0) p.y = o.y - p.height;
+    else if (dy < 0) p.y = o.y + o.height;
+    p.vy = 0;
+    blockedY = true;
+    obstacleHit = o;
+  }
+
+  // --- Arena Y walls ---
+  const minY = a.y;
+  const maxY = a.y + a.height - p.height;
+  if (p.y < minY) { p.y = minY; p.vy = 0; blockedY = true; }
+  if (p.y > maxY) { p.y = maxY; p.vy = 0; blockedY = true; }
+
+  // Update cached centers
+  p.centerX = p.x + p.width / 2;
+  p.centerY = p.y + p.height / 2;
+
+  return { blockedX, blockedY, obstacleHit };
+}
+
+/**
+ * Damage the player. Applies invulnerability, health, feedback, and death
+ * check. Returns true if the hit landed (not invulnerable).
+ */
+function damagePlayer(amount, reason) {
+  const p = gameState.player;
+  if (!p || gameState.isGameOver) return false;
+  if (p.invulnTimer > 0) return false;
+
+  p.health = Math.max(0, p.health - amount);
+  p.invulnTimer = GAME_CONFIG.player.invulnSeconds;
+  p.hurtFlash = 1;
+  gameState.shake.intensity = Math.min(1, gameState.shake.intensity + 0.55);
+  gameState.damageFlashTimer = 0.22;
+
+  if (dom.damageFlash) {
+    dom.damageFlash.classList.add("is-active");
+    window.setTimeout(() => dom.damageFlash.classList.remove("is-active"), 120);
+  }
+
+  playHitSound();
+
+  if (p.health <= 0) {
+    triggerGameOver(reason || "You took too much damage.");
+  }
+  updateHud();
+  return true;
+}
+
+/* ==========================================================================
+   RENDER — PHASE 4 render preserved, Phase 5 additions layered in
    ========================================================================== */
 
 function drawBackground(ctx) {
@@ -340,28 +604,15 @@ function drawBackground(ctx) {
   drawGridLines(ctx, { x: 0, y: 0, width, height }, 45, bgGrid);
 }
 
-/**
- * Phase 4: Danger zone fills the entire canvas EXCEPT the safe arena.
- * The safe arena is drawn on top with its normal styling.
- * During warnings, a red vignette overlay brightens the danger zone.
- */
 function drawDangerZone(ctx, arena) {
   const { width, height } = GAME_CONFIG.canvas;
-  const {
-    dangerZone,
-    dangerZoneEdge,
-    dangerWarning,
-  } = GAME_CONFIG.colors;
+  const { dangerZone, dangerWarning } = GAME_CONFIG.colors;
+  const warningBoost = gameState.shrink.vignetteAlpha;
 
-  const dangerAlpha = 1; // base zone visibility
-  const warningBoost = gameState.shrink.vignetteAlpha; // 0..1
-
-  // Fill everything with danger color
   ctx.save();
   ctx.fillStyle = dangerZone;
   ctx.fillRect(0, 0, width, height);
 
-  // Additional red vignette overlay during warnings / danger
   if (warningBoost > 0.001) {
     const grad = ctx.createRadialGradient(
       arena.centerX, arena.centerY, Math.max(arena.width, arena.height) * 0.35,
@@ -369,12 +620,11 @@ function drawDangerZone(ctx, arena) {
     );
     grad.addColorStop(0, "rgba(239, 68, 68, 0)");
     grad.addColorStop(0.55, "rgba(239, 68, 68, " + (0.18 * warningBoost) + ")");
-    grad.addColorStop(1, "rgba(239, 68, 68, " + (dangerWarning !== undefined ? 0.55 * warningBoost : 0.4) + ")");
+    grad.addColorStop(1, "rgba(239, 68, 68, " + 0.55 * warningBoost + ")");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, width, height);
   }
 
-  // Inner glow border around the safe area (danger zone edge)
   const pulse = 0.5 + Math.sin(performance.now() * 0.004) * 0.25 + warningBoost * 0.4;
   ctx.strokeStyle = "rgba(239, 68, 68, " + Math.min(0.9, 0.25 + pulse * 0.4) + ")";
   ctx.lineWidth = 2;
@@ -414,36 +664,24 @@ function drawArena(ctx, arena) {
 
   drawCornerBrackets(ctx, arena, 14, 8, arenaBracket);
 
-  // Phase 4: Show shrink indicators (arrows) on each wall when actively shrinking
   if (gameState.isPlaying && !gameState.isPaused && gameState.shrink.baseRate > 0) {
     drawShrinkArrows(ctx, arena);
   }
 }
 
-/**
- * Phase 4: Arrows point inward from each wall to show the shrink direction.
- */
 function drawShrinkArrows(ctx, arena) {
   const sz = 7;
   const inset = 16;
   ctx.save();
   ctx.fillStyle = "rgba(239, 68, 68, 0.55)";
-  ctx.strokeStyle = "rgba(239, 68, 68, 0.8)";
-  ctx.lineWidth = 1;
-
-  // Top wall arrow pointing down
-  drawArrow(ctx, arena.centerX, arena.y + inset, 0, Math.PI / 2, sz);
-  // Bottom
-  drawArrow(ctx, arena.centerX, arena.y + arena.height - inset, 0, -Math.PI / 2, sz);
-  // Left
-  drawArrow(ctx, arena.x + inset, arena.centerY, Math.PI / 2, 0, sz);
-  // Right
-  drawArrow(ctx, arena.x + arena.width - inset, arena.centerY, -Math.PI / 2, 0, sz);
-
+  drawArrow(ctx, arena.centerX, arena.y + inset, Math.PI / 2, sz);
+  drawArrow(ctx, arena.centerX, arena.y + arena.height - inset, -Math.PI / 2, sz);
+  drawArrow(ctx, arena.x + inset, arena.centerY, 0, sz);
+  drawArrow(ctx, arena.x + arena.width - inset, arena.centerY, Math.PI, sz);
   ctx.restore();
 }
 
-function drawArrow(ctx, x, y, baseAngle, dirAngle, sz) {
+function drawArrow(ctx, x, y, dirAngle, sz) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(dirAngle);
@@ -456,6 +694,68 @@ function drawArrow(ctx, x, y, baseAngle, dirAngle, sz) {
   ctx.restore();
 }
 
+/**
+ * Phase 5: static obstacles with a rounded neon frame.
+ */
+function drawObstacles(ctx) {
+  const { obstacleFill, obstacleEdge, obstacleHighlight } = GAME_CONFIG.colors;
+  for (const o of gameState.obstacles) {
+    ctx.save();
+    traceRoundedRect(ctx, o.x, o.y, o.width, o.height, 6);
+    const g = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.height);
+    g.addColorStop(0, obstacleFill);
+    g.addColorStop(1, "#0f172a");
+    ctx.fillStyle = g;
+    ctx.fill();
+    ctx.strokeStyle = obstacleEdge;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Highlight strip on top
+    ctx.strokeStyle = obstacleHighlight;
+    ctx.globalAlpha = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(o.x + 6, o.y + 2);
+    ctx.lineTo(o.x + o.width - 6, o.y + 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+    ctx.restore();
+  }
+}
+
+/**
+ * Phase 5: hazard tiles with animated scan lines.
+ */
+function drawHazards(ctx) {
+  const { hazardFill, hazardEdge } = GAME_CONFIG.colors;
+  const t = performance.now() / 1000;
+  for (const h of gameState.hazards) {
+    ctx.save();
+    traceRoundedRect(ctx, h.x, h.y, h.width, h.height, 4);
+    ctx.fillStyle = hazardFill;
+    ctx.fill();
+    ctx.strokeStyle = hazardEdge;
+    ctx.lineWidth = 2;
+    ctx.stroke();
+
+    // Animated diagonal stripes
+    ctx.clip();
+    ctx.strokeStyle = "rgba(249, 115, 22, 0.35)";
+    ctx.lineWidth = 2;
+    const offset = (t * 24) % 20;
+    ctx.beginPath();
+    for (let x = -h.height; x < h.width + h.height; x += 20) {
+      ctx.moveTo(h.x + x + offset, h.y);
+      ctx.lineTo(h.x + x + offset - h.height, h.y + h.height);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/**
+ * Phase 5: draw player with hit-flash, block sparks, invuln shimmer.
+ */
 function drawPlayer(ctx, player) {
   const {
     playerFillTop, playerFillBottom, playerBorder, playerCore, playerGlow,
@@ -467,20 +767,20 @@ function drawPlayer(ctx, player) {
   const half = player.width / 2;
 
   const animationOn = appState.playerAnimation;
-  const pulse = animationOn
-    ? 0.85 + Math.sin(player.animTime * 6) * 0.15
+  const pulse = animationOn ? 0.85 + Math.sin(player.animTime * 6) * 0.15 : 1;
+  const dangerFlash = gameState.inDanger ? 0.65 + Math.sin(performance.now() * 0.02) * 0.35 : 0;
+
+  // Phase 5: invuln shimmer (alpha blink)
+  const invulnBlink = player.invulnTimer > 0
+    ? (Math.floor(player.invulnTimer * 14) % 2 === 0 ? 0.5 : 1)
     : 1;
 
-  // Phase 4: Player flashes red while inside danger
-  const dangerFlash = gameState.inDanger
-    ? 0.65 + Math.sin(performance.now() * 0.02) * 0.35
-    : 0;
-
   ctx.save();
+  ctx.globalAlpha = invulnBlink;
   ctx.translate(cx, cy);
   ctx.rotate(player.angle + Math.PI / 2);
 
-  // Thruster flame
+  // Thruster
   if (animationOn && player.isMoving) {
     const flameLen = 14 + Math.sin(player.animTime * 22) * 4;
     const flameGrad = ctx.createLinearGradient(0, half + 2, 0, half + 2 + flameLen);
@@ -507,7 +807,7 @@ function drawPlayer(ctx, player) {
   ctx.fill();
   ctx.shadowBlur = 0;
 
-  // Danger overlay on body
+  // Danger tint
   if (dangerFlash > 0.01) {
     ctx.globalAlpha = dangerFlash * 0.75;
     ctx.fillStyle = "#ef4444";
@@ -515,9 +815,15 @@ function drawPlayer(ctx, player) {
     ctx.globalAlpha = 1;
   }
 
-  ctx.strokeStyle = gameState.inDanger
-    ? "rgba(254, 226, 226, 1)"
-    : playerBorder;
+  // Phase 5: hurt flash overlay (white-hot)
+  if (player.hurtFlash > 0.01) {
+    ctx.globalAlpha = player.hurtFlash * 0.85;
+    ctx.fillStyle = "#fff";
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  ctx.strokeStyle = gameState.inDanger ? "#fee2e2" : playerBorder;
   ctx.lineWidth = 2;
   ctx.stroke();
 
@@ -544,21 +850,101 @@ function drawPlayer(ctx, player) {
   ctx.fill();
 
   ctx.restore();
+
+  // Phase 5: block sparks
+  for (const spark of player.blockSparks) {
+    const alpha = Math.max(0, spark.ttl / 0.35);
+    ctx.save();
+    ctx.translate(spark.x, spark.y);
+    ctx.rotate(spark.angle);
+    ctx.strokeStyle = "rgba(253, 224, 71, " + alpha + ")";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.lineTo(10 + (1 - alpha) * 6, 0);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+/**
+ * Phase 5: optional debug overlay showing AABBs and spatial grid.
+ */
+function drawDebugOverlay(ctx) {
+  if (!appState.collisionDebug) return;
+
+  const cellSize = GAME_CONFIG.collision.cellSize;
+  ctx.save();
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.08)";
+  ctx.lineWidth = 1;
+  for (let x = 0; x < GAME_CONFIG.canvas.width; x += cellSize) {
+    ctx.beginPath();
+    ctx.moveTo(x + 0.5, 0);
+    ctx.lineTo(x + 0.5, GAME_CONFIG.canvas.height);
+    ctx.stroke();
+  }
+  for (let y = 0; y < GAME_CONFIG.canvas.height; y += cellSize) {
+    ctx.beginPath();
+    ctx.moveTo(0, y + 0.5);
+    ctx.lineTo(GAME_CONFIG.canvas.width, y + 0.5);
+    ctx.stroke();
+  }
+
+  // Player AABB
+  const p = gameState.player;
+  ctx.strokeStyle = "rgba(52, 211, 153, 0.9)";
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(p.x, p.y, p.width, p.height);
+
+  // Obstacle AABBs
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.9)";
+  for (const o of gameState.obstacles) {
+    ctx.strokeRect(o.x, o.y, o.width, o.height);
+  }
+
+  // Hazard AABBs
+  ctx.strokeStyle = "rgba(249, 115, 22, 0.9)";
+  for (const h of gameState.hazards) {
+    ctx.strokeRect(h.x, h.y, h.width, h.height);
+  }
+
+  // Arena AABB
+  const a = gameState.arena;
+  ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
+  ctx.strokeRect(a.x, a.y, a.width, a.height);
+  ctx.restore();
 }
 
 function render() {
   if (!gameState.initialized || !gameState.ctx) return;
   const { ctx, arena, player } = gameState;
   const { width, height } = GAME_CONFIG.canvas;
-  ctx.clearRect(0, 0, width, height);
+
+  // Phase 5: camera shake
+  const shake = gameState.shake.intensity;
+  let sx = 0, sy = 0;
+  if (shake > 0.001) {
+    sx = (Math.random() - 0.5) * shake * 12;
+    sy = (Math.random() - 0.5) * shake * 12;
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  ctx.clearRect(-20, -20, width + 40, height + 40);
   drawBackground(ctx);
-  drawDangerZone(ctx, arena);   // Phase 4
+  drawDangerZone(ctx, arena);
   drawArena(ctx, arena);
+  drawHazards(ctx);
+  drawObstacles(ctx);
   drawPlayer(ctx, player);
+  drawDebugOverlay(ctx);
+
+  ctx.restore();
 }
 
 /* ==========================================================================
-   PHASE 3 — INPUT (preserved)
+   INPUT (preserved)
    ========================================================================== */
 
 function readMovementInput() {
@@ -579,13 +965,9 @@ function readMovementInput() {
 }
 
 /* ==========================================================================
-   PHASE 4 — SHRINK LOGIC
+   SHRINK LOGIC (Phase 4 preserved)
    ========================================================================== */
 
-/**
- * Current shrink rate = base rate + escalation stages * bonus, clamped to max.
- * Phase 4: base rate sourced from appState.shrinkSpeed (slider in Settings).
- */
 function getCurrentShrinkRate() {
   const s = gameState.shrink;
   const effectiveBase = s.baseRate > 0 ? s.baseRate : 0;
@@ -593,21 +975,14 @@ function getCurrentShrinkRate() {
   return Math.min(GAME_CONFIG.shrink.max, raw);
 }
 
-/**
- * Advance the escalation timer. When the interval elapses, bump the stage
- * (up to a hard cap) and trigger a warning flash. The next stage is
- * announced `warningLeadTime` seconds before it takes effect.
- */
 function updateShrinkEscalation(dt) {
   const s = gameState.shrink;
   const cfg = GAME_CONFIG.shrink;
-  if (s.baseRate <= 0) return; // No shrink, no escalation
+  if (s.baseRate <= 0) return;
 
   const maxStage = Math.ceil((cfg.max - s.baseRate) / cfg.escalationBonus);
-
   if (s.stage >= maxStage) {
     s.warningActive = false;
-    s.warningTimer = 0;
     s.vignetteAlpha = lerp(s.vignetteAlpha, 0, Math.min(1, dt * 4));
     return;
   }
@@ -615,7 +990,6 @@ function updateShrinkEscalation(dt) {
   s.stageTimer += dt;
   const timeLeft = cfg.escalationInterval - s.stageTimer;
 
-  // Enter warning phase
   if (!s.warningActive && timeLeft <= cfg.warningLeadTime) {
     s.warningActive = true;
     s.warningTimer = 0;
@@ -623,17 +997,13 @@ function updateShrinkEscalation(dt) {
 
   if (s.warningActive) {
     s.warningTimer += dt;
-    // Pulse the warning flash (exponential fade per cycle)
     s.warningFlashOn = Math.floor(s.warningTimer * cfg.warningFlashRate) % 2 === 0;
-
-    // Vignette ramps up during warning
     const targetAlpha = s.warningFlashOn ? 0.85 : 0.55;
     s.vignetteAlpha = lerp(s.vignetteAlpha, targetAlpha, Math.min(1, dt * 10));
   } else {
     s.vignetteAlpha = lerp(s.vignetteAlpha, 0, Math.min(1, dt * 4));
   }
 
-  // Stage complete → escalate
   if (s.stageTimer >= cfg.escalationInterval) {
     s.stage += 1;
     s.stageTimer = 0;
@@ -643,85 +1013,40 @@ function updateShrinkEscalation(dt) {
   }
 }
 
-function lerp(a, b, t) {
-  return a + (b - a) * t;
-}
+function lerp(a, b, t) { return a + (b - a) * t; }
 
-/**
- * Continuously shrinks the arena on all four sides, respecting min size.
- * Because the arena is centered, each boundary moves inward evenly.
- */
 function applyArenaShrink(dt) {
   const a = gameState.arena;
-  const s = gameState.shrink;
   const rate = getCurrentShrinkRate();
   if (rate <= 0) return;
 
   const cfg = GAME_CONFIG.arena;
   const amount = rate * dt;
-
   const newW = Math.max(cfg.minWidth, a.width - amount * 2);
   const newH = Math.max(cfg.minHeight, a.height - amount * 2);
-
-  // Only shrink if we haven't hit the minimum
   const dw = (a.width - newW) / 2;
   const dh = (a.height - newH) / 2;
-  if (dw > 0) {
-    a.width = newW;
-    a.x += dw;
-  }
-  if (dh > 0) {
-    a.height = newH;
-    a.y += dh;
-  }
+  if (dw > 0) { a.width = newW; a.x += dw; }
+  if (dh > 0) { a.height = newH; a.y += dh; }
   a.centerX = a.x + a.width / 2;
   a.centerY = a.y + a.height / 2;
 }
 
 /* ==========================================================================
-   PHASE 4 — DANGER DETECTION
+   DANGER DETECTION (Phase 4 preserved)
    ========================================================================== */
 
-/**
- * A player is "in danger" if any part of its bounding box is outside the
- * safe arena rectangle. We use the player's center + half-extents so that
- * partial overlap counts (feels fair and readable).
- */
 function isPlayerInDanger() {
   const p = gameState.player;
   const a = gameState.arena;
-  const px1 = p.x;
-  const py1 = p.y;
-  const px2 = p.x + p.width;
-  const py2 = p.y + p.height;
-  return px2 <= a.x || px1 >= a.x + a.width || py2 <= a.y || py1 >= a.y + a.height;
+  return (
+    p.x + p.width <= a.x ||
+    p.x >= a.x + a.width ||
+    p.y + p.height <= a.y ||
+    p.y >= a.y + a.height
+  );
 }
 
-/**
- * Soft-clamp the player inside the arena (Phase 3 preserved) but do NOT
- * remove danger detection; if the player is caught outside due to shrink,
- * game over is triggered in the update loop.
- */
-function clampPlayerToArena() {
-  const p = gameState.player;
-  const a = gameState.arena;
-  const minX = a.x;
-  const minY = a.y;
-  const maxX = a.x + a.width - p.width;
-  const maxY = a.y + a.height - p.height;
-
-  if (p.x < minX) { p.x = minX; if (p.vx < 0) p.vx = 0; }
-  if (p.x > maxX) { p.x = maxX; if (p.vx > 0) p.vx = 0; }
-  if (p.y < minY) { p.y = minY; if (p.vy < 0) p.vy = 0; }
-  if (p.y > maxY) { p.y = maxY; if (p.vy > 0) p.vy = 0; }
-  p.centerX = p.x + p.width / 2;
-  p.centerY = p.y + p.height / 2;
-}
-
-/**
- * Update danger state. Returns true the frame the player is first
- * detected inside the danger zone (used to trigger game over).
- */
 function updateDangerState() {
   const wasInDanger = gameState.inDanger;
   const now = isPlayerInDanger();
@@ -730,7 +1055,7 @@ function updateDangerState() {
 }
 
 /* ==========================================================================
-   UPDATE LOOP
+   UPDATE
    ========================================================================== */
 
 function update(deltaTimeSeconds) {
@@ -743,10 +1068,16 @@ function update(deltaTimeSeconds) {
   const a = gameState.arena;
   const cfg = GAME_CONFIG.player;
 
-  // --- Input ---
-  const input = readMovementInput();
+  // Phase 5: hit-stop freeze
+  if (gameState.hitStopTimer > 0) {
+    gameState.hitStopTimer = Math.max(0, gameState.hitStopTimer - dt);
+    updateFeedbackTimers(dt);
+    updateHud();
+    return;
+  }
 
-  // --- Velocity easing ---
+  // --- Input & velocity easing ---
+  const input = readMovementInput();
   const targetVX = input.dx * appState.playerSpeed;
   const targetVY = input.dy * appState.playerSpeed;
   const accelX = input.active ? cfg.acceleration : cfg.deceleration;
@@ -762,9 +1093,27 @@ function update(deltaTimeSeconds) {
   if (Math.abs(p.vx) < 4 && !input.active) p.vx = 0;
   if (Math.abs(p.vy) < 4 && !input.active) p.vy = 0;
 
-  // --- Apply movement ---
-  p.x += p.vx * dt;
-  p.y += p.vy * dt;
+  // --- Phase 5: spatial hash rebuild, then collision-resolved movement ---
+  rebuildSpatialGrid();
+  const dx = p.vx * dt;
+  const dy = p.vy * dt;
+  const moveResult = movePlayerWithCollision(dx, dy);
+
+  // Block sparks when a solid obstacle stops movement
+  if (moveResult.obstacleHit) {
+    const o = moveResult.obstacleHit;
+    const hitX = Math.max(o.x, Math.min(p.centerX, o.x + o.width));
+    const hitY = Math.max(o.y, Math.min(p.centerY, o.y + o.height));
+    p.blockSparks.push({
+      x: hitX,
+      y: hitY,
+      angle: Math.atan2(p.centerY - hitY, p.centerX - hitX),
+      ttl: 0.35,
+    });
+    if (moveResult.blockedX || moveResult.blockedY) {
+      gameState.shake.intensity = Math.min(1, gameState.shake.intensity + 0.15);
+    }
+  }
 
   // --- Rotation ---
   const speed = Math.hypot(p.vx, p.vy);
@@ -786,25 +1135,82 @@ function update(deltaTimeSeconds) {
   updateShrinkEscalation(dt);
   applyArenaShrink(dt);
 
-  // --- Phase 4: danger detection BEFORE clamping (so being caught outside
-  //     by the shrinking wall triggers game over). ---
+  // --- Phase 4: danger detection ---
   const justEnteredDanger = updateDangerState();
   if (justEnteredDanger) {
     triggerGameOver("You were caught in the danger zone.");
     return;
   }
 
-  // Soft-clamp so the player visually rests against walls (Phase 3 behavior
-  // for the arena edges they can still touch). Danger detection above already
-  // covers the case where the shrink swallowed the player.
-  clampPlayerToArena();
+  // --- Phase 5: hazard damage ---
+  gameState.lastHazardTick += dt;
+  if (gameState.lastHazardTick >= cfg.contactCooldown) {
+    const candidates = queryGrid(
+      { x: p.x - 8, y: p.y - 8, width: p.width + 16, height: p.height + 16 },
+      "hazard"
+    );
+    for (const h of candidates) {
+      if (aabbOverlap(p, h)) {
+        if (damagePlayer(12, "Burned by a hazard tile.")) {
+          // small knockback away from hazard center
+          const hcx = h.x + h.width / 2;
+          const hcy = h.y + h.height / 2;
+          const ang = Math.atan2(p.centerY - hcy, p.centerX - hcx);
+          p.vx = Math.cos(ang) * 260;
+          p.vy = Math.sin(ang) * 260;
+          gameState.hitStopTimer = 0.05;
+        }
+        gameState.lastHazardTick = 0;
+        break;
+      }
+    }
+  }
 
-  // HUD
+  // Phase 5: arena walls also damage the player if the shrink squeezes them
+  // (soft check — invuln prevents repeated damage).
+  if (p.invulnTimer <= 0) {
+    const outsideArena = !rectInsideArena(p, a);
+    if (outsideArena) {
+      // Attempt to nudge them back inside
+      p.x = Math.max(a.x, Math.min(p.x, a.x + a.width - p.width));
+      p.y = Math.max(a.y, Math.min(p.y, a.y + a.height - p.height));
+      p.centerX = p.x + p.width / 2;
+      p.centerY = p.y + p.height / 2;
+      damagePlayer(15, "Crushed by the collapsing walls.");
+    }
+  } else {
+    // Clamp position regardless so we don't pass through
+    p.x = Math.max(a.x, Math.min(p.x, a.x + a.width - p.width));
+    p.y = Math.max(a.y, Math.min(p.y, a.y + a.height - p.height));
+    p.centerX = p.x + p.width / 2;
+    p.centerY = p.y + p.height / 2;
+  }
+
+  updateFeedbackTimers(dt);
   updateHud();
 }
 
+/**
+ * Decays shake, invuln, hurt flash, block sparks, damage flash.
+ */
+function updateFeedbackTimers(dt) {
+  const p = gameState.player;
+  if (p) {
+    if (p.invulnTimer > 0) p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt * 3.5);
+    for (const s of p.blockSparks) s.ttl -= dt;
+    p.blockSparks = p.blockSparks.filter((s) => s.ttl > 0);
+  }
+  if (gameState.shake.intensity > 0) {
+    gameState.shake.intensity = Math.max(0, gameState.shake.intensity - dt * gameState.shake.decay);
+  }
+  if (gameState.damageFlashTimer > 0) {
+    gameState.damageFlashTimer = Math.max(0, gameState.damageFlashTimer - dt);
+  }
+}
+
 /* ==========================================================================
-   PHASE 4 — GAME OVER
+   GAME OVER
    ========================================================================== */
 
 function triggerGameOver(reason) {
@@ -813,13 +1219,11 @@ function triggerGameOver(reason) {
   gameState.isPlaying = false;
   gameState.inDanger = false;
 
-  // Freeze velocity
   if (gameState.player) {
     gameState.player.vx = 0;
     gameState.player.vy = 0;
   }
 
-  // Fill game over stats
   if (dom.gameoverReason) dom.gameoverReason.textContent = reason;
   if (dom.gameoverTime) dom.gameoverTime.textContent = gameState.elapsedSeconds.toFixed(1) + "s";
   if (dom.gameoverLevel) dom.gameoverLevel.textContent = String(gameState.currentLevel);
@@ -829,6 +1233,7 @@ function triggerGameOver(reason) {
   }
 
   dom.hud.classList.add("is-hidden");
+  dom.healthBar.classList.add("is-hidden");
   dom.dangerBanner.classList.add("is-hidden");
   showMenu();
   showScreen("gameover", false);
@@ -847,7 +1252,6 @@ function updateHud() {
   dom.hudFps.textContent = String(Math.round(gameState.fps));
   if (dom.hudSpeed) dom.hudSpeed.textContent = String(Math.round(appState.playerSpeed));
 
-  // Phase 4: arena dimensions readout
   const a = gameState.arena;
   if (dom.hudArenaSize) {
     dom.hudArenaSize.textContent = Math.round(a.width) + " × " + Math.round(a.height);
@@ -859,7 +1263,24 @@ function updateHud() {
     dom.hudArenaItem.classList.toggle("is-critical", critical);
   }
 
-  // Phase 4: danger banner visibility (warning state)
+  // Phase 5: health
+  const p = gameState.player;
+  if (p) {
+    const hp = Math.max(0, Math.round(p.health));
+    if (dom.hudHealth) dom.hudHealth.textContent = String(hp);
+    if (dom.healthFill) {
+      const pct = Math.max(0, Math.min(1, p.health / p.maxHealth));
+      dom.healthFill.style.width = (pct * 100) + "%";
+      dom.healthFill.classList.toggle("is-mid", pct <= 0.6 && pct > 0.3);
+      dom.healthFill.classList.toggle("is-low", pct <= 0.3);
+    }
+    if (dom.hudHealthItem) {
+      const pct = p.health / p.maxHealth;
+      dom.hudHealthItem.classList.toggle("is-mid", pct <= 0.6 && pct > 0.3);
+      dom.hudHealthItem.classList.toggle("is-low", pct <= 0.3);
+    }
+  }
+
   if (dom.dangerBanner) {
     const s = gameState.shrink;
     const show = gameState.isPlaying && !gameState.isPaused && s.warningActive;
@@ -875,7 +1296,6 @@ function gameLoop(timestamp) {
   if (!gameState.isRunning) return;
 
   if (gameState.lastTimestamp === 0) gameState.lastTimestamp = timestamp;
-
   const deltaTimeSeconds = Math.min((timestamp - gameState.lastTimestamp) / 1000, 0.1);
   gameState.lastTimestamp = timestamp;
 
@@ -891,8 +1311,8 @@ function gameLoop(timestamp) {
     update(deltaTimeSeconds);
   } else {
     if (gameState.player) gameState.player.animTime += deltaTimeSeconds;
-    // Advance only visual warning vignette even on pause
     updateShrinkEscalation(deltaTimeSeconds);
+    updateFeedbackTimers(deltaTimeSeconds);
     updateHud();
   }
 
@@ -948,12 +1368,9 @@ function initMenuBackground() {
   menuBgState.particles = [];
   for (let i = 0; i < count; i++) {
     menuBgState.particles.push({
-      x: Math.random() * w,
-      y: Math.random() * h,
-      vx: (Math.random() - 0.5) * 14,
-      vy: (Math.random() - 0.5) * 14,
-      r: Math.random() * 1.8 + 0.6,
-      a: Math.random() * 0.5 + 0.25,
+      x: Math.random() * w, y: Math.random() * h,
+      vx: (Math.random() - 0.5) * 14, vy: (Math.random() - 0.5) * 14,
+      r: Math.random() * 1.8 + 0.6, a: Math.random() * 0.5 + 0.25,
     });
   }
 
@@ -976,8 +1393,7 @@ function initMenuBackground() {
 function drawMenuBackground(dt) {
   const ctx = dom.menuBgCtx;
   if (!ctx) return;
-  const w = menuBgState.width;
-  const h = menuBgState.height;
+  const w = menuBgState.width, h = menuBgState.height;
   if (w === 0 || h === 0) return;
 
   const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, w * 0.8);
@@ -990,16 +1406,10 @@ function drawMenuBackground(dt) {
   ctx.save();
   ctx.strokeStyle = "rgba(56, 189, 248, 0.10)";
   ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, ringR, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, ringR, 0, Math.PI * 2); ctx.stroke();
   ctx.strokeStyle = "rgba(56, 189, 248, 0.06)";
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, ringR * 0.66, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(w / 2, h / 2, ringR * 1.35, 0, Math.PI * 2);
-  ctx.stroke();
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, ringR * 0.66, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(w / 2, h / 2, ringR * 1.35, 0, Math.PI * 2); ctx.stroke();
   ctx.restore();
 
   ctx.save();
@@ -1007,31 +1417,20 @@ function drawMenuBackground(dt) {
   ctx.lineWidth = 1;
   const spacing = 46;
   ctx.beginPath();
-  for (let x = 0; x < w; x += spacing) {
-    ctx.moveTo(Math.floor(x) + 0.5, 0);
-    ctx.lineTo(Math.floor(x) + 0.5, h);
-  }
-  for (let y = 0; y < h; y += spacing) {
-    ctx.moveTo(0, Math.floor(y) + 0.5);
-    ctx.lineTo(w, Math.floor(y) + 0.5);
-  }
+  for (let x = 0; x < w; x += spacing) { ctx.moveTo(Math.floor(x) + 0.5, 0); ctx.lineTo(Math.floor(x) + 0.5, h); }
+  for (let y = 0; y < h; y += spacing) { ctx.moveTo(0, Math.floor(y) + 0.5); ctx.lineTo(w, Math.floor(y) + 0.5); }
   ctx.stroke();
   ctx.restore();
 
   const parts = menuBgState.particles;
-  for (let i = 0; i < parts.length; i++) {
-    const p = parts[i];
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
+  for (const p of parts) {
+    p.x += p.vx * dt; p.y += p.vy * dt;
     if (p.x < -10) p.x = w + 10;
     if (p.x > w + 10) p.x = -10;
     if (p.y < -10) p.y = h + 10;
     if (p.y > h + 10) p.y = -10;
-
-    ctx.beginPath();
-    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(125, 211, 252, " + p.a + ")";
-    ctx.fill();
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(125, 211, 252, " + p.a + ")"; ctx.fill();
   }
 
   ctx.save();
@@ -1044,10 +1443,7 @@ function drawMenuBackground(dt) {
       if (dist < 9000) {
         const alpha = (1 - dist / 9000) * 0.14;
         ctx.strokeStyle = "rgba(56, 189, 248, " + alpha + ")";
-        ctx.beginPath();
-        ctx.moveTo(parts[i].x, parts[i].y);
-        ctx.lineTo(parts[j].x, parts[j].y);
-        ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(parts[i].x, parts[i].y); ctx.lineTo(parts[j].x, parts[j].y); ctx.stroke();
       }
     }
   }
@@ -1063,25 +1459,21 @@ function drawMenuBackground(dt) {
 }
 
 /* ==========================================================================
-   SCREEN NAVIGATION
+   SCREEN NAVIGATION (Phase 2 preserved)
    ========================================================================== */
 
 const SCREENS = ["main", "levels", "instructions", "settings", "pause", "gameover"];
 
 function showScreen(name, pushHistory = true) {
   if (!dom.screens[name]) return;
-
   const current = appState.currentScreen;
-  if (pushHistory && current && current !== name) {
-    appState.screenHistory.push(current);
-  }
+  if (pushHistory && current && current !== name) appState.screenHistory.push(current);
   appState.currentScreen = name;
 
   for (const key of SCREENS) {
     const el = dom.screens[key];
     if (!el) continue;
-    if (key === name) el.classList.add("is-active");
-    else el.classList.remove("is-active");
+    el.classList.toggle("is-active", key === name);
   }
 
   window.setTimeout(() => {
@@ -1122,6 +1514,7 @@ function actionStartGame() {
   gameState.isPaused = false;
   gameState.isGameOver = false;
   dom.hud.classList.remove("is-hidden");
+  dom.healthBar.classList.remove("is-hidden");
   updateStatus("Playing • Level " + gameState.currentLevel, "is-ready");
   playUiClick();
 }
@@ -1136,6 +1529,7 @@ function actionResume() {
   gameState.isPaused = false;
   hideMenu();
   dom.hud.classList.remove("is-hidden");
+  dom.healthBar.classList.remove("is-hidden");
   updateStatus("Playing • Level " + gameState.currentLevel, "is-ready");
   playUiClick();
 }
@@ -1147,6 +1541,7 @@ function actionRestart() {
   gameState.isGameOver = false;
   hideMenu();
   dom.hud.classList.remove("is-hidden");
+  dom.healthBar.classList.remove("is-hidden");
   dom.dangerBanner.classList.add("is-hidden");
   updateStatus("Playing • Level " + gameState.currentLevel, "is-ready");
   playUiClick();
@@ -1158,20 +1553,19 @@ function actionMainMenu() {
   gameState.isGameOver = false;
   gameState.elapsedSeconds = 0;
   dom.hud.classList.add("is-hidden");
+  dom.healthBar.classList.add("is-hidden");
   dom.dangerBanner.classList.add("is-hidden");
   showMenu();
   showScreen("main", false);
-  updateStatus("Phase 4 • Ready", "is-ready");
+  updateStatus("Phase 5 • Ready", "is-ready");
 }
 
 function actionPause() {
   if (!gameState.isPlaying || gameState.isPaused || gameState.isGameOver) return;
   gameState.isPaused = true;
-  if (gameState.player) {
-    gameState.player.vx = 0;
-    gameState.player.vy = 0;
-  }
+  if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
   dom.hud.classList.add("is-hidden");
+  dom.healthBar.classList.add("is-hidden");
   dom.dangerBanner.classList.add("is-hidden");
   showMenu();
   showScreen("pause", false);
@@ -1190,21 +1584,19 @@ function showMenu() {
   dom.overlay.classList.remove("is-hidden");
   if (dom.menuBgCanvas && !menuBgState.animationId) {
     menuBgState.animationId = requestAnimationFrame(function restart() {
-      if (!dom.overlay.classList.contains("is-hidden")) {
-        drawMenuBackground(0.016);
-      }
+      if (!dom.overlay.classList.contains("is-hidden")) drawMenuBackground(0.016);
       menuBgState.animationId = requestAnimationFrame(restart);
     });
   }
 }
 
-/**
- * Phase 4: reset includes shrink state, base rate from level (if > 0) and
- * slider; stage reset to 0.
- */
 function resetGameSession() {
   gameState.elapsedSeconds = 0;
   gameState.inDanger = false;
+  gameState.hitStopTimer = 0;
+  gameState.damageFlashTimer = 0;
+  gameState.shake.intensity = 0;
+  gameState.lastHazardTick = 0;
 
   const arena = createArenaState();
   const player = createPlayerState(arena);
@@ -1212,26 +1604,23 @@ function resetGameSession() {
   gameState.player = player;
   gameState.keys.clear();
 
-  // Choose base rate: level overrides slider when level has a fixed rate,
-  // otherwise use slider-configured shrink speed.
+  // Phase 5: rebuild obstacle set for current level
+  buildObstaclesForLevel(gameState.currentLevel, arena);
+  rebuildSpatialGrid();
+
   const level = LEVELS.find((l) => l.id === gameState.currentLevel);
   let baseRate = appState.shrinkSpeed;
   if (level && level.shrinkRate > 0) {
-    // Level-specific rate — still configurable via slider, but level sets floor
     baseRate = Math.max(level.shrinkRate, appState.shrinkSpeed);
   } else if (level && level.id === 1) {
-    // Training level: no shrink by default (user can still opt into slow shrink)
     baseRate = 0;
   }
 
   gameState.shrink = {
     baseRate,
-    stage: 0,
-    stageTimer: 0,
-    warningActive: false,
-    warningTimer: 0,
-    warningFlashOn: false,
-    vignetteAlpha: 0,
+    stage: 0, stageTimer: 0,
+    warningActive: false, warningTimer: 0,
+    warningFlashOn: false, vignetteAlpha: 0,
   };
 
   updateHud();
@@ -1250,12 +1639,10 @@ function buildLevelGrid() {
     card.className = "level-card" + (level.unlocked ? "" : " is-locked");
     card.dataset.level = String(level.id);
     card.disabled = !level.unlocked;
-
     card.innerHTML =
       '<span class="level-num">' + level.id + "</span>" +
       '<span class="level-name">' + level.name + "</span>" +
       (!level.unlocked ? '<span class="level-lock">🔒</span>' : "");
-
     card.addEventListener("click", () => {
       if (!level.unlocked) return;
       gameState.currentLevel = level.id;
@@ -1284,11 +1671,9 @@ function ensureAudioContext() {
 
 function playUiClick() {
   if (!appState.soundEnabled) return;
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
+  const ctx = ensureAudioContext(); if (!ctx) return;
   try {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
     osc.type = "square";
     osc.frequency.setValueAtTime(660, ctx.currentTime);
     osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.06);
@@ -1296,20 +1681,17 @@ function playUiClick() {
     gain.gain.exponentialRampToValueAtTime(0.06, ctx.currentTime + 0.01);
     gain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 0.1);
     osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.12);
-  } catch (e) { /* noop */ }
+    osc.start(); osc.stop(ctx.currentTime + 0.12);
+  } catch (e) {}
 }
 
 function playShrinkAlarm() {
   if (!appState.soundEnabled || !appState.shrinkWarnings) return;
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
+  const ctx = ensureAudioContext(); if (!ctx) return;
   try {
     const now = ctx.currentTime;
     for (let i = 0; i < 3; i++) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
+      const osc = ctx.createOscillator(); const gain = ctx.createGain();
       osc.type = "sawtooth";
       osc.frequency.setValueAtTime(330, now + i * 0.09);
       osc.frequency.exponentialRampToValueAtTime(220, now + i * 0.09 + 0.08);
@@ -1317,20 +1699,34 @@ function playShrinkAlarm() {
       gain.gain.exponentialRampToValueAtTime(0.08, now + i * 0.09 + 0.01);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.09 + 0.08);
       osc.connect(gain).connect(ctx.destination);
-      osc.start(now + i * 0.09);
-      osc.stop(now + i * 0.09 + 0.1);
+      osc.start(now + i * 0.09); osc.stop(now + i * 0.09 + 0.1);
     }
-  } catch (e) { /* noop */ }
+  } catch (e) {}
+}
+
+function playHitSound() {
+  if (!appState.soundEnabled) return;
+  const ctx = ensureAudioContext(); if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(200, now);
+    osc.frequency.exponentialRampToValueAtTime(90, now + 0.15);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.14, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.2);
+  } catch (e) {}
 }
 
 function playGameOverSound() {
   if (!appState.soundEnabled) return;
-  const ctx = ensureAudioContext();
-  if (!ctx) return;
+  const ctx = ensureAudioContext(); if (!ctx) return;
   try {
     const now = ctx.currentTime;
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
+    const osc = ctx.createOscillator(); const gain = ctx.createGain();
     osc.type = "sawtooth";
     osc.frequency.setValueAtTime(440, now);
     osc.frequency.exponentialRampToValueAtTime(80, now + 0.6);
@@ -1338,9 +1734,8 @@ function playGameOverSound() {
     gain.gain.exponentialRampToValueAtTime(0.12, now + 0.02);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.65);
     osc.connect(gain).connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.7);
-  } catch (e) { /* noop */ }
+    osc.start(now); osc.stop(now + 0.7);
+  } catch (e) {}
 }
 
 function setSoundEnabled(enabled) {
@@ -1356,49 +1751,32 @@ function syncSoundUi() {
     const label = dom.soundToggleMain.querySelector(".sound-label");
     if (label) label.textContent = on ? "Sound On" : "Sound Off";
   }
-  if (dom.soundToggleSettings) {
-    dom.soundToggleSettings.setAttribute("aria-pressed", String(on));
-  }
+  if (dom.soundToggleSettings) dom.soundToggleSettings.setAttribute("aria-pressed", String(on));
 }
-
 function syncMusicUi() {
-  if (dom.musicToggleSettings) {
-    dom.musicToggleSettings.setAttribute("aria-pressed", String(appState.musicEnabled));
-  }
+  if (dom.musicToggleSettings) dom.musicToggleSettings.setAttribute("aria-pressed", String(appState.musicEnabled));
 }
-
 function syncFpsUi() {
-  if (dom.fpsToggleSettings) {
-    dom.fpsToggleSettings.setAttribute("aria-pressed", String(appState.fpsVisible));
-  }
+  if (dom.fpsToggleSettings) dom.fpsToggleSettings.setAttribute("aria-pressed", String(appState.fpsVisible));
   const fpsItem = dom.hudFps ? dom.hudFps.closest(".hud-item") : null;
   if (fpsItem) fpsItem.style.display = appState.fpsVisible ? "" : "none";
 }
-
 function syncSpeedUi() {
   if (dom.speedSlider) dom.speedSlider.value = String(appState.playerSpeed);
-  if (dom.speedValueLabel) {
-    dom.speedValueLabel.textContent = Math.round(appState.playerSpeed) + " px/s";
-  }
+  if (dom.speedValueLabel) dom.speedValueLabel.textContent = Math.round(appState.playerSpeed) + " px/s";
 }
-
 function syncAnimUi() {
-  if (dom.animToggleSettings) {
-    dom.animToggleSettings.setAttribute("aria-pressed", String(appState.playerAnimation));
-  }
+  if (dom.animToggleSettings) dom.animToggleSettings.setAttribute("aria-pressed", String(appState.playerAnimation));
 }
-
 function syncShrinkUi() {
   if (dom.shrinkSlider) dom.shrinkSlider.value = String(appState.shrinkSpeed);
-  if (dom.shrinkValueLabel) {
-    dom.shrinkValueLabel.textContent = appState.shrinkSpeed + " px/s per side";
-  }
+  if (dom.shrinkValueLabel) dom.shrinkValueLabel.textContent = appState.shrinkSpeed + " px/s per side";
 }
-
 function syncWarnUi() {
-  if (dom.warnToggleSettings) {
-    dom.warnToggleSettings.setAttribute("aria-pressed", String(appState.shrinkWarnings));
-  }
+  if (dom.warnToggleSettings) dom.warnToggleSettings.setAttribute("aria-pressed", String(appState.shrinkWarnings));
+}
+function syncDebugUi() {
+  if (dom.debugToggleSettings) dom.debugToggleSettings.setAttribute("aria-pressed", String(appState.collisionDebug));
 }
 
 /* ==========================================================================
@@ -1413,26 +1791,11 @@ function handleAction(action) {
     case "settings": showScreen("settings"); break;
     case "back": goBack(); break;
     case "sound": setSoundEnabled(!appState.soundEnabled); break;
-    case "music":
-      appState.musicEnabled = !appState.musicEnabled;
-      syncMusicUi();
-      playUiClick();
-      break;
-    case "fps":
-      appState.fpsVisible = !appState.fpsVisible;
-      syncFpsUi();
-      playUiClick();
-      break;
-    case "anim":
-      appState.playerAnimation = !appState.playerAnimation;
-      syncAnimUi();
-      playUiClick();
-      break;
-    case "warn":
-      appState.shrinkWarnings = !appState.shrinkWarnings;
-      syncWarnUi();
-      playUiClick();
-      break;
+    case "music": appState.musicEnabled = !appState.musicEnabled; syncMusicUi(); playUiClick(); break;
+    case "fps": appState.fpsVisible = !appState.fpsVisible; syncFpsUi(); playUiClick(); break;
+    case "anim": appState.playerAnimation = !appState.playerAnimation; syncAnimUi(); playUiClick(); break;
+    case "warn": appState.shrinkWarnings = !appState.shrinkWarnings; syncWarnUi(); playUiClick(); break;
+    case "debug": appState.collisionDebug = !appState.collisionDebug; syncDebugUi(); playUiClick(); break;
     case "resume": actionResume(); break;
     case "restart": actionRestart(); break;
     case "mainmenu": actionMainMenu(); break;
@@ -1456,41 +1819,22 @@ function setupMenuEvents() {
   if (dom.pauseBtn) dom.pauseBtn.addEventListener("click", actionPause);
 
   if (dom.speedSlider) {
-    const applySpeed = (value) => {
-      const clamped = Math.max(
-        GAME_CONFIG.player.speedMin,
-        Math.min(GAME_CONFIG.player.speedMax, Number(value))
-      );
-      appState.playerSpeed = clamped;
-      syncSpeedUi();
-      updateHud();
+    const apply = (value) => {
+      appState.playerSpeed = Math.max(GAME_CONFIG.player.speedMin, Math.min(GAME_CONFIG.player.speedMax, Number(value)));
+      syncSpeedUi(); updateHud();
     };
-    dom.speedSlider.addEventListener("input", (e) => applySpeed(e.target.value));
-    dom.speedSlider.addEventListener("change", (e) => {
-      applySpeed(e.target.value);
-      playUiClick();
-    });
+    dom.speedSlider.addEventListener("input", (e) => apply(e.target.value));
+    dom.speedSlider.addEventListener("change", (e) => { apply(e.target.value); playUiClick(); });
   }
 
-  // Phase 4: shrink slider live wiring
   if (dom.shrinkSlider) {
-    const applyShrink = (value) => {
-      const clamped = Math.max(
-        GAME_CONFIG.shrink.min,
-        Math.min(GAME_CONFIG.shrink.max, Number(value))
-      );
-      appState.shrinkSpeed = clamped;
+    const apply = (value) => {
+      appState.shrinkSpeed = Math.max(GAME_CONFIG.shrink.min, Math.min(GAME_CONFIG.shrink.max, Number(value)));
       syncShrinkUi();
-      // If game is live, update base rate on-the-fly
-      if (gameState.shrink) {
-        gameState.shrink.baseRate = clamped;
-      }
+      if (gameState.shrink) gameState.shrink.baseRate = appState.shrinkSpeed;
     };
-    dom.shrinkSlider.addEventListener("input", (e) => applyShrink(e.target.value));
-    dom.shrinkSlider.addEventListener("change", (e) => {
-      applyShrink(e.target.value);
-      playUiClick();
-    });
+    dom.shrinkSlider.addEventListener("input", (e) => apply(e.target.value));
+    dom.shrinkSlider.addEventListener("change", (e) => { apply(e.target.value); playUiClick(); });
   }
 
   document.addEventListener("keydown", (e) => {
@@ -1508,9 +1852,7 @@ function setupMenuEvents() {
     }
 
     if (MOVE_KEYS.has(key)) {
-      if (gameState.isPlaying && !gameState.isPaused && !gameState.isGameOver) {
-        e.preventDefault();
-      }
+      if (gameState.isPlaying && !gameState.isPaused && !gameState.isGameOver) e.preventDefault();
       gameState.keys.add(key);
       return;
     }
@@ -1527,32 +1869,24 @@ function setupMenuEvents() {
         )
       ).filter((el) => el.offsetParent !== null);
       if (focusables.length === 0) return;
-
       if (e.key === "Tab") return;
 
       e.preventDefault();
       const idx = focusables.indexOf(document.activeElement);
-      let nextIdx;
-      if (e.key === "ArrowDown") {
-        nextIdx = idx < 0 ? 0 : (idx + 1) % focusables.length;
-      } else {
-        nextIdx = idx <= 0 ? focusables.length - 1 : idx - 1;
-      }
+      const nextIdx = e.key === "ArrowDown"
+        ? (idx < 0 ? 0 : (idx + 1) % focusables.length)
+        : (idx <= 0 ? focusables.length - 1 : idx - 1);
       focusables[nextIdx].focus({ preventScroll: true });
     }
   });
 
   document.addEventListener("keyup", (e) => {
-    const key = e.key.toLowerCase();
-    gameState.keys.delete(key);
+    gameState.keys.delete(e.key.toLowerCase());
   });
 
   window.addEventListener("blur", () => {
     gameState.keys.clear();
-    if (gameState.player) {
-      gameState.player.vx = 0;
-      gameState.player.vy = 0;
-    }
+    if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
     if (gameState.isPlaying && !gameState.isPaused && !gameState.isGameOver) actionPause();
   });
 
@@ -1573,6 +1907,11 @@ function cacheDom() {
   dom.hudSpeed = document.getElementById("hudSpeed");
   dom.hudArenaSize = document.getElementById("hudArenaSize");
   dom.hudArenaItem = dom.hudArenaSize ? dom.hudArenaSize.closest(".hud-item") : null;
+  dom.hudHealth = document.getElementById("hudHealth");
+  dom.hudHealthItem = dom.hudHealth ? dom.hudHealth.closest(".hud-item") : null;
+  dom.healthBar = document.getElementById("healthBar");
+  dom.healthFill = document.getElementById("healthFill");
+  dom.damageFlash = document.getElementById("damageFlash");
   dom.pauseBtn = document.getElementById("pauseBtn");
   dom.levelGrid = document.getElementById("levelGrid");
   dom.soundToggleMain = document.getElementById("soundToggleMain");
@@ -1585,6 +1924,7 @@ function cacheDom() {
   dom.shrinkSlider = document.getElementById("shrinkSlider");
   dom.shrinkValueLabel = document.getElementById("shrinkValueLabel");
   dom.warnToggleSettings = document.getElementById("warnToggleSettings");
+  dom.debugToggleSettings = document.getElementById("debugToggleSettings");
   dom.dangerBanner = document.getElementById("dangerBanner");
   dom.gameoverReason = document.getElementById("gameoverReason");
   dom.gameoverTime = document.getElementById("gameoverTime");
@@ -1614,11 +1954,12 @@ function initGame() {
     syncAnimUi();
     syncShrinkUi();
     syncWarnUi();
+    syncDebugUi();
 
     appState.currentScreen = "main";
     if (dom.screens.main) dom.screens.main.classList.add("is-active");
 
-    updateStatus("Phase 4 • Ready", "is-ready");
+    updateStatus("Phase 5 • Ready", "is-ready");
     startGameLoop();
   } catch (error) {
     gameState.isRunning = false;

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 4</title>
+  <title>Shrinking Arena — Phase 5</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -61,7 +61,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v4.0</span>
+              <span class="menu-version">v5.0</span>
             </div>
           </div>
         </div>
@@ -108,10 +108,10 @@
               </div>
             </div>
             <div class="info-tip">
-              <strong>Goal:</strong> The arena shrinks continuously from all four sides. Stay inside the blue safe zone! The red danger zone is deadly — if your player touches it, it's game over.
+              <strong>Goal:</strong> The arena shrinks continuously. Avoid the deadly red danger zone, dodge or smash obstacles, and don't touch the orange hazard tiles — they damage you.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Warning:</strong> Watch for red flashes before the arena accelerates. Use the space you have wisely!
+              <strong>Warning:</strong> Watch for red flashes before the arena accelerates. Obstacles block movement — you must navigate around them!
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -187,7 +187,6 @@
                 </button>
               </div>
 
-              <!-- PHASE 4: Arena shrink speed -->
               <div class="setting-row setting-row--column">
                 <div class="setting-label setting-label--full">
                   <span class="setting-name">Arena Shrink Speed</span>
@@ -210,13 +209,23 @@
                 </div>
               </div>
 
-              <!-- PHASE 4: Shrink warnings toggle -->
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Shrink Warnings</span>
                   <span class="setting-desc">Flash red before speed increases</span>
                 </div>
                 <button id="warnToggleSettings" class="toggle-switch" data-action="warn" aria-pressed="true">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+
+              <!-- PHASE 5: Collision debug overlay -->
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">Collision Debug</span>
+                  <span class="setting-desc">Show hitboxes and spatial grid</span>
+                </div>
+                <button id="debugToggleSettings" class="toggle-switch" data-action="debug" aria-pressed="false">
                   <span class="toggle-knob"></span>
                 </button>
               </div>
@@ -251,7 +260,7 @@
           </div>
         </div>
 
-        <!-- ============ GAME OVER (Phase 4) ============ -->
+        <!-- ============ GAME OVER ============ -->
         <div id="screen-gameover" class="menu-screen" data-screen="gameover">
           <div class="menu-panel menu-panel--gameover">
             <h2 class="screen-title screen-title--danger">Game Over</h2>
@@ -299,6 +308,10 @@
           <span class="hud-label">ARENA</span>
           <span id="hudArenaSize" class="hud-value">680 × 440</span>
         </div>
+        <div class="hud-item hud-item--health">
+          <span class="hud-label">HEALTH</span>
+          <span id="hudHealth" class="hud-value">100</span>
+        </div>
         <div class="hud-item">
           <span class="hud-label">FPS</span>
           <span id="hudFps" class="hud-value">60</span>
@@ -310,7 +323,15 @@
         <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
       </div>
 
-      <!-- Danger warning banner (Phase 4) -->
+      <!-- Health bar (Phase 5) -->
+      <div id="healthBar" class="health-bar is-hidden">
+        <div id="healthFill" class="health-fill"></div>
+      </div>
+
+      <!-- Damage vignette flash (Phase 5) -->
+      <div id="damageFlash" class="damage-flash"></div>
+
+      <!-- Danger warning banner -->
       <div id="dangerBanner" class="danger-banner is-hidden" aria-live="polite">
         <span class="danger-banner-icon">⚠</span>
         <span class="danger-banner-text">DANGER — ARENA SPEEDING UP</span>
