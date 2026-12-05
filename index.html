@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 2</title>
+  <title>Shrinking Arena — Phase 3</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -26,7 +26,6 @@
 
       <!-- ==================== MENU OVERLAY ==================== -->
       <div id="menuOverlay" class="menu-overlay">
-        <!-- Animated background layer -->
         <canvas id="menuBgCanvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
 
         <!-- ============ MAIN MENU ============ -->
@@ -62,7 +61,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v2.0</span>
+              <span class="menu-version">v3.0</span>
             </div>
           </div>
         </div>
@@ -152,6 +151,40 @@
                   <span class="toggle-knob"></span>
                 </button>
               </div>
+
+              <!-- PHASE 3: Movement speed slider -->
+              <div class="setting-row setting-row--column">
+                <div class="setting-label setting-label--full">
+                  <span class="setting-name">Movement Speed</span>
+                  <span id="speedValueLabel" class="setting-desc">230 px/s</span>
+                </div>
+                <input
+                  id="speedSlider"
+                  class="speed-slider"
+                  type="range"
+                  min="120"
+                  max="380"
+                  step="10"
+                  value="230"
+                  aria-label="Player movement speed"
+                />
+                <div class="speed-marks">
+                  <span>Slow</span>
+                  <span>Normal</span>
+                  <span>Fast</span>
+                </div>
+              </div>
+
+              <!-- PHASE 3: Player animation toggle -->
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">Player Animation</span>
+                  <span class="setting-desc">Thruster pulse &amp; rotation effects</span>
+                </div>
+                <button id="animToggleSettings" class="toggle-switch" data-action="anim" aria-pressed="true">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -185,7 +218,7 @@
       </div>
       <!-- ==================== /MENU OVERLAY ==================== -->
 
-      <!-- HUD (visible during gameplay) -->
+      <!-- HUD -->
       <div id="gameHud" class="game-hud is-hidden">
         <div class="hud-item">
           <span class="hud-label">LEVEL</span>
@@ -198,6 +231,10 @@
         <div class="hud-item">
           <span class="hud-label">FPS</span>
           <span id="hudFps" class="hud-value">60</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">SPEED</span>
+          <span id="hudSpeed" class="hud-value">230</span>
         </div>
         <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
       </div>

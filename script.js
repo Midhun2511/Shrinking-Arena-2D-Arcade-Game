@@ -1,22 +1,24 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 2: Main Menu & Game Navigation
+ * Shrinking Arena — Phase 3: Player Character and Movement
  *
- * Phase 1 foundation preserved:
- *  - 900x600 canvas, dark arcade background, centered arena, player sprite,
- *    requestAnimationFrame loop.
+ * Phase 1 foundation preserved: 900x600 canvas, arena, render loop.
+ * Phase 2 preserved: menu, navigation, settings, pause.
  *
- * Phase 2 additions:
- *  - Professional arcade main menu with animated background
- *  - Start / Levels / Instructions / Settings screens with transitions
- *  - Sound, music and FPS toggles
- *  - Mouse + keyboard menu navigation
- *  - Pause menu wired into the existing game loop
+ * Phase 3 additions:
+ *  - Detailed player character sprite (animated thrusters, direction pointer)
+ *  - Smooth interpolated movement with velocity easing
+ *  - Normalized diagonal movement (no speed boost on diagonals)
+ *  - Player rotation toward movement direction (with smooth easing)
+ *  - Configurable movement speed via Settings slider (live-applied)
+ *  - Robust input handling using a Set to avoid repeated-key glitches
+ *  - Animation toggle in Settings
+ *  - Player state keeps subpixel position for smooth rendering
  */
 
 /* ==========================================================================
-   PHASE 1 CONFIGURATION (unchanged)
+   CONFIG
    ========================================================================== */
 
 const GAME_CONFIG = Object.freeze({
@@ -34,7 +36,12 @@ const GAME_CONFIG = Object.freeze({
   player: Object.freeze({
     size: 32,
     cornerRadius: 7,
-    speed: 230,
+    speedMin: 120,
+    speedMax: 380,
+    speedDefault: 230,
+    acceleration: 2400,     // px/s^2 — how fast velocity ramps up
+    deceleration: 2000,     // px/s^2 — how fast velocity ramps down
+    rotationEase: 12,       // higher = snappier rotation
   }),
   colors: Object.freeze({
     bgCenter: "#0f172a",
@@ -51,11 +58,14 @@ const GAME_CONFIG = Object.freeze({
     playerBorder: "#bfdbfe",
     playerCore: "#eff6ff",
     playerGlow: "rgba(59, 130, 246, 0.55)",
+    thrusterInner: "#fde68a",
+    thrusterOuter: "#f97316",
+    directionPointer: "#7dd3fc",
   }),
 });
 
 /* ==========================================================================
-   LEVEL DEFINITIONS (Phase 2)
+   LEVELS
    ========================================================================== */
 
 const LEVELS = Object.freeze([
@@ -88,11 +98,12 @@ const gameState = {
   statusElement: null,
   arena: null,
   player: null,
-  keys: Object.create(null),
+  // Phase 3: input via Set avoids repeated-key bugs and stuck keys
+  keys: new Set(),
 };
 
 /* ==========================================================================
-   MENU / APP STATE
+   APP STATE
    ========================================================================== */
 
 const appState = {
@@ -101,11 +112,14 @@ const appState = {
   soundEnabled: true,
   musicEnabled: false,
   fpsVisible: false,
+  playerAnimation: true,
   audioContext: null,
+  // Phase 3: speed in px/sec, sourced from slider
+  playerSpeed: GAME_CONFIG.player.speedDefault,
 };
 
 /* ==========================================================================
-   DOM REFERENCES
+   DOM
    ========================================================================== */
 
 const dom = {
@@ -117,16 +131,20 @@ const dom = {
   hudLevel: null,
   hudTime: null,
   hudFps: null,
+  hudSpeed: null,
   pauseBtn: null,
   levelGrid: null,
   soundToggleMain: null,
   soundToggleSettings: null,
   musicToggleSettings: null,
   fpsToggleSettings: null,
+  speedSlider: null,
+  speedValueLabel: null,
+  animToggleSettings: null,
 };
 
 /* ==========================================================================
-   PHASE 1 — CANVAS HELPERS (unchanged)
+   PHASE 1 / 2 HELPERS (preserved)
    ========================================================================== */
 
 function updateStatus(message, stateClass = "") {
@@ -224,6 +242,10 @@ function createArenaState() {
   };
 }
 
+/**
+ * PHASE 3: Player state now tracks velocity, facing angle, animation phase,
+ * and a fractional x/y for smooth subpixel movement.
+ */
 function createPlayerState(arena) {
   const { size, cornerRadius } = GAME_CONFIG.player;
   return {
@@ -234,6 +256,14 @@ function createPlayerState(arena) {
     centerX: arena.centerX,
     centerY: arena.centerY,
     cornerRadius,
+    // Phase 3 additions:
+    vx: 0,
+    vy: 0,
+    angle: -Math.PI / 2,     // facing up initially
+    targetAngle: -Math.PI / 2,
+    animTime: 0,
+    isMoving: false,
+    facing: { x: 0, y: -1 },
   };
 }
 
@@ -248,7 +278,7 @@ function initializeGameState() {
 }
 
 /* ==========================================================================
-   PHASE 1 — RENDER PASS (unchanged, plus pause hint)
+   RENDER (Phase 1 preserved + Phase 3 character sprite)
    ========================================================================== */
 
 function drawBackground(ctx) {
@@ -297,29 +327,85 @@ function drawArena(ctx, arena) {
   drawCornerBrackets(ctx, arena, 14, 8, arenaBracket);
 }
 
+/**
+ * PHASE 3: Render a proper character sprite with:
+ *  - Glowing body
+ *  - Pulsing thruster at the rear (opposite facing direction)
+ *  - Direction pointer at the front
+ *  - Subtle rotation toward movement
+ *  - Breathe/idle animation when stationary
+ */
 function drawPlayer(ctx, player) {
-  const { playerFillTop, playerFillBottom, playerBorder, playerCore, playerGlow } =
-    GAME_CONFIG.colors;
-  const bodyGradient = ctx.createLinearGradient(
-    player.x, player.y, player.x, player.y + player.height
-  );
-  bodyGradient.addColorStop(0, playerFillTop);
-  bodyGradient.addColorStop(1, playerFillBottom);
+  const {
+    playerFillTop, playerFillBottom, playerBorder, playerCore, playerGlow,
+    thrusterInner, thrusterOuter, directionPointer,
+  } = GAME_CONFIG.colors;
+
+  const cx = player.x + player.width / 2;
+  const cy = player.y + player.height / 2;
+  const half = player.width / 2;
+
+  const animationOn = appState.playerAnimation;
+  const pulse = animationOn
+    ? 0.85 + Math.sin(player.animTime * 6) * 0.15
+    : 1;
 
   ctx.save();
-  traceRoundedRect(ctx, player.x, player.y, player.width, player.height, player.cornerRadius);
+  ctx.translate(cx, cy);
+  ctx.rotate(player.angle + Math.PI / 2); // shape drawn "facing up" → rotate to actual angle
+
+  // --- Thruster flame (behind body) ---
+  if (animationOn && player.isMoving) {
+    const flameLen = 14 + Math.sin(player.animTime * 22) * 4;
+    const flameGrad = ctx.createLinearGradient(0, half + 2, 0, half + 2 + flameLen);
+    flameGrad.addColorStop(0, thrusterInner);
+    flameGrad.addColorStop(0.5, thrusterOuter);
+    flameGrad.addColorStop(1, "rgba(249, 115, 22, 0)");
+    ctx.fillStyle = flameGrad;
+    ctx.beginPath();
+    ctx.moveTo(-5, half + 2);
+    ctx.quadraticCurveTo(0, half + 2 + flameLen, 5, half + 2);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // --- Body (rounded rect with gradient) ---
+  const bodyGrad = ctx.createLinearGradient(0, -half, 0, half);
+  bodyGrad.addColorStop(0, playerFillTop);
+  bodyGrad.addColorStop(1, playerFillBottom);
+
   ctx.shadowColor = playerGlow;
-  ctx.shadowBlur = 16;
-  ctx.fillStyle = bodyGradient;
+  ctx.shadowBlur = 16 * pulse;
+  traceRoundedRect(ctx, -half, -half, player.width, player.height, player.cornerRadius);
+  ctx.fillStyle = bodyGrad;
   ctx.fill();
   ctx.shadowBlur = 0;
   ctx.strokeStyle = playerBorder;
   ctx.lineWidth = 2;
   ctx.stroke();
+
+  // --- Direction pointer (triangle at the "front") ---
+  ctx.fillStyle = directionPointer;
+  ctx.beginPath();
+  ctx.moveTo(0, -half - 4);
+  ctx.lineTo(-6, -half + 4);
+  ctx.lineTo(6, -half + 4);
+  ctx.closePath();
+  ctx.fill();
+
+  // --- Inner ring/cockpit ---
+  ctx.strokeStyle = "rgba(191, 219, 254, 0.5)";
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.arc(0, 0, half * 0.62, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // --- Core marker ---
   ctx.fillStyle = playerCore;
   ctx.beginPath();
-  ctx.arc(player.centerX, player.centerY, 4.5, 0, Math.PI * 2);
+  ctx.arc(0, 0, 4.5 * pulse, 0, Math.PI * 2);
   ctx.fill();
+
   ctx.restore();
 }
 
@@ -334,52 +420,115 @@ function render() {
 }
 
 /* ==========================================================================
-   PHASE 2 — PLAYER MOVEMENT & UPDATE
+   PHASE 3 — MOVEMENT & UPDATE
    ========================================================================== */
+
+/**
+ * Reads pressed keys into a direction vector. Supports both WASD and arrows.
+ * Uses gameState.keys (a Set) — no key-repeat glitches possible because we
+ * simply check membership, and we only mutate the Set on keydown/keyup.
+ */
+function readMovementInput() {
+  let dx = 0;
+  let dy = 0;
+  const k = gameState.keys;
+  if (k.has("w") || k.has("arrowup")) dy -= 1;
+  if (k.has("s") || k.has("arrowdown")) dy += 1;
+  if (k.has("a") || k.has("arrowleft")) dx -= 1;
+  if (k.has("d") || k.has("arrowright")) dx += 1;
+
+  // Diagonal normalization — prevents √2 speed boost
+  if (dx !== 0 && dy !== 0) {
+    const inv = 1 / Math.SQRT2;
+    dx *= inv;
+    dy *= inv;
+  }
+
+  return { dx, dy, active: dx !== 0 || dy !== 0 };
+}
 
 function update(deltaTimeSeconds) {
   if (!gameState.isPlaying || gameState.isPaused) return;
 
-  gameState.elapsedSeconds += deltaTimeSeconds;
+  const dt = deltaTimeSeconds;
+  gameState.elapsedSeconds += dt;
 
-  // --- Player movement (WASD + Arrow keys) ---
   const p = gameState.player;
-  const speed = GAME_CONFIG.player.speed;
-  let dx = 0;
-  let dy = 0;
-
-  if (gameState.keys["w"] || gameState.keys["arrowup"]) dy -= 1;
-  if (gameState.keys["s"] || gameState.keys["arrowdown"]) dy += 1;
-  if (gameState.keys["a"] || gameState.keys["arrowleft"]) dx -= 1;
-  if (gameState.keys["d"] || gameState.keys["arrowright"]) dx += 1;
-
-  if (dx !== 0 || dy !== 0) {
-    const len = Math.hypot(dx, dy);
-    dx /= len;
-    dy /= len;
-    p.x += dx * speed * deltaTimeSeconds;
-    p.y += dy * speed * deltaTimeSeconds;
-  }
-
-  // --- Clamp player inside arena ---
   const a = gameState.arena;
-  p.x = Math.max(a.x, Math.min(p.x, a.x + a.width - p.width));
-  p.y = Math.max(a.y, Math.min(p.y, a.y + a.height - p.height));
+  const cfg = GAME_CONFIG.player;
+
+  // --- Input ---
+  const input = readMovementInput();
+
+  // --- Velocity easing (smooth accel/decel) ---
+  const targetVX = input.dx * appState.playerSpeed;
+  const targetVY = input.dy * appState.playerSpeed;
+
+  const accelX = input.active ? cfg.acceleration : cfg.deceleration;
+  const accelY = input.active ? cfg.acceleration : cfg.deceleration;
+
+  // Move velocity toward target
+  const stepX = accelX * dt;
+  const stepY = accelY * dt;
+
+  if (p.vx < targetVX) p.vx = Math.min(targetVX, p.vx + stepX);
+  else if (p.vx > targetVX) p.vx = Math.max(targetVX, p.vx - stepX);
+  if (p.vy < targetVY) p.vy = Math.min(targetVY, p.vy + stepY);
+  else if (p.vy > targetVY) p.vy = Math.max(targetVY, p.vy - stepY);
+
+  // Snap tiny velocities to zero to avoid drift
+  if (Math.abs(p.vx) < 4 && !input.active) p.vx = 0;
+  if (Math.abs(p.vy) < 4 && !input.active) p.vy = 0;
+
+  // --- Apply movement ---
+  p.x += p.vx * dt;
+  p.y += p.vy * dt;
+
+  // --- Clamp inside arena bounds ---
+  const minX = a.x;
+  const minY = a.y;
+  const maxX = a.x + a.width - p.width;
+  const maxY = a.y + a.height - p.height;
+
+  if (p.x < minX) { p.x = minX; p.vx = 0; }
+  if (p.x > maxX) { p.x = maxX; p.vx = 0; }
+  if (p.y < minY) { p.y = minY; p.vy = 0; }
+  if (p.y > maxY) { p.y = maxY; p.vy = 0; }
+
   p.centerX = p.x + p.width / 2;
   p.centerY = p.y + p.height / 2;
 
-  // --- Arena shrink logic (level dependent) ---
+  // --- Rotation toward movement direction ---
+  const speed = Math.hypot(p.vx, p.vy);
+  p.isMoving = speed > 8;
+
+  if (p.isMoving) {
+    const targetAngle = Math.atan2(p.vy, p.vx);
+    p.targetAngle = targetAngle;
+    p.facing.x = Math.cos(targetAngle);
+    p.facing.y = Math.sin(targetAngle);
+  }
+
+  // Smooth angle interpolation (shortest path)
+  let delta = p.targetAngle - p.angle;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  p.angle += delta * Math.min(1, cfg.rotationEase * dt);
+
+  // --- Animation phase ---
+  p.animTime += dt;
+
+  // --- Arena shrink logic (Phase 2 preserved) ---
   const level = LEVELS.find((l) => l.id === gameState.currentLevel);
   if (level && level.shrinkRate > 0) {
-    const shrinkAmount = level.shrinkRate * deltaTimeSeconds;
+    const shrinkAmount = level.shrinkRate * dt;
     const minSize = 120;
     if (a.width > minSize && a.height > minSize) {
       a.width = Math.max(minSize, a.width - shrinkAmount);
       a.height = Math.max(minSize, a.height - shrinkAmount);
-      // Keep arena centered while shrinking
       a.x = a.centerX - a.width / 2;
       a.y = a.centerY - a.height / 2;
-      // Re-clamp player
+      // Re-clamp after shrink
       p.x = Math.max(a.x, Math.min(p.x, a.x + a.width - p.width));
       p.y = Math.max(a.y, Math.min(p.y, a.y + a.height - p.height));
       p.centerX = p.x + p.width / 2;
@@ -387,7 +536,6 @@ function update(deltaTimeSeconds) {
     }
   }
 
-  // --- HUD ---
   updateHud();
 }
 
@@ -396,23 +544,21 @@ function updateHud() {
   dom.hudLevel.textContent = String(gameState.currentLevel);
   dom.hudTime.textContent = gameState.elapsedSeconds.toFixed(1) + "s";
   dom.hudFps.textContent = String(Math.round(gameState.fps));
+  if (dom.hudSpeed) dom.hudSpeed.textContent = String(Math.round(appState.playerSpeed));
 }
 
 /* ==========================================================================
-   PHASE 2 — GAME LOOP
+   GAME LOOP (Phase 2 preserved)
    ========================================================================== */
 
 function gameLoop(timestamp) {
   if (!gameState.isRunning) return;
 
-  if (gameState.lastTimestamp === 0) {
-    gameState.lastTimestamp = timestamp;
-  }
+  if (gameState.lastTimestamp === 0) gameState.lastTimestamp = timestamp;
 
   const deltaTimeSeconds = Math.min((timestamp - gameState.lastTimestamp) / 1000, 0.1);
   gameState.lastTimestamp = timestamp;
 
-  // FPS tracking
   gameState.fpsAccumulator += deltaTimeSeconds;
   gameState.fpsFrames++;
   if (gameState.fpsAccumulator >= 0.5) {
@@ -423,7 +569,11 @@ function gameLoop(timestamp) {
 
   if (gameState.isPlaying && !gameState.isPaused) {
     update(deltaTimeSeconds);
+  } else {
+    // Keep animation time advancing so idle pulse still animates on pause screens
+    if (gameState.player) gameState.player.animTime += deltaTimeSeconds;
   }
+
   render();
   gameState.animationFrameId = window.requestAnimationFrame(gameLoop);
 }
@@ -439,7 +589,7 @@ function startGameLoop() {
 }
 
 /* ==========================================================================
-   PHASE 2 — ANIMATED MENU BACKGROUND
+   MENU BACKGROUND (Phase 2 preserved)
    ========================================================================== */
 
 const menuBgState = {
@@ -455,7 +605,6 @@ function initMenuBackground() {
   if (!canvas) return;
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
-
   dom.menuBgCtx = ctx;
 
   function resize() {
@@ -471,7 +620,6 @@ function initMenuBackground() {
   resize();
   window.addEventListener("resize", resize);
 
-  // Seed particles
   const count = 42;
   const w = menuBgState.width || 600;
   const h = menuBgState.height || 400;
@@ -497,11 +645,9 @@ function initMenuBackground() {
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     menuBgState.time += dt;
-
     drawMenuBackground(dt);
     menuBgState.animationId = requestAnimationFrame(tick);
   }
-
   menuBgState.animationId = requestAnimationFrame(tick);
 }
 
@@ -512,14 +658,12 @@ function drawMenuBackground(dt) {
   const h = menuBgState.height;
   if (w === 0 || h === 0) return;
 
-  // Base gradient
   const grad = ctx.createRadialGradient(w * 0.5, h * 0.45, 20, w * 0.5, h * 0.5, w * 0.8);
   grad.addColorStop(0, "#0b1224");
   grad.addColorStop(1, "#04060d");
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Animated arena ring (breathing circle)
   const ringR = Math.min(w, h) * 0.32 + Math.sin(menuBgState.time * 1.1) * 8;
   ctx.save();
   ctx.strokeStyle = "rgba(56, 189, 248, 0.10)";
@@ -536,7 +680,6 @@ function drawMenuBackground(dt) {
   ctx.stroke();
   ctx.restore();
 
-  // Grid
   ctx.save();
   ctx.strokeStyle = "rgba(56, 189, 248, 0.035)";
   ctx.lineWidth = 1;
@@ -553,7 +696,6 @@ function drawMenuBackground(dt) {
   ctx.stroke();
   ctx.restore();
 
-  // Particles
   const parts = menuBgState.particles;
   for (let i = 0; i < parts.length; i++) {
     const p = parts[i];
@@ -570,7 +712,6 @@ function drawMenuBackground(dt) {
     ctx.fill();
   }
 
-  // Connect nearby particles with faint lines
   ctx.save();
   ctx.lineWidth = 0.6;
   for (let i = 0; i < parts.length; i++) {
@@ -590,7 +731,6 @@ function drawMenuBackground(dt) {
   }
   ctx.restore();
 
-  // Sweeping scan line
   const scanY = (menuBgState.time * 40) % (h + 80) - 40;
   const scanGrad = ctx.createLinearGradient(0, scanY - 30, 0, scanY + 30);
   scanGrad.addColorStop(0, "rgba(56, 189, 248, 0)");
@@ -601,7 +741,7 @@ function drawMenuBackground(dt) {
 }
 
 /* ==========================================================================
-   PHASE 2 — SCREEN NAVIGATION
+   SCREEN NAVIGATION (Phase 2 preserved)
    ========================================================================== */
 
 const SCREENS = ["main", "levels", "instructions", "settings", "pause"];
@@ -618,22 +758,19 @@ function showScreen(name, pushHistory = true) {
   for (const key of SCREENS) {
     const el = dom.screens[key];
     if (!el) continue;
-    if (key === name) {
-      el.classList.add("is-active");
-    } else {
-      el.classList.remove("is-active");
-    }
+    if (key === name) el.classList.add("is-active");
+    else el.classList.remove("is-active");
   }
 
-  // Focus the first focusable button on the new screen for keyboard nav
   window.setTimeout(() => {
     const active = dom.screens[name];
     if (!active) return;
-    const focusTarget = active.querySelector(".menu-btn, .level-card, .toggle-switch, .sound-toggle");
+    const focusTarget = active.querySelector(
+      ".menu-btn, .level-card, .toggle-switch, .sound-toggle, .speed-slider"
+    );
     if (focusTarget) focusTarget.focus({ preventScroll: true });
   }, 60);
 
-  // Sound feedback
   playUiClick();
 }
 
@@ -653,7 +790,7 @@ function goBack() {
 }
 
 /* ==========================================================================
-   PHASE 2 — ACTIONS
+   ACTIONS (Phase 2 preserved + Phase 3 speed wiring)
    ========================================================================== */
 
 function actionStartGame() {
@@ -669,10 +806,6 @@ function actionStartGame() {
 function actionOpenLevels() {
   buildLevelGrid();
   showScreen("levels");
-}
-
-function actionBackToMain() {
-  showScreen("main");
 }
 
 function actionResume() {
@@ -701,12 +834,17 @@ function actionMainMenu() {
   dom.hud.classList.add("is-hidden");
   showMenu();
   showScreen("main", false);
-  updateStatus("Phase 2 • Ready", "is-ready");
+  updateStatus("Phase 3 • Ready", "is-ready");
 }
 
 function actionPause() {
   if (!gameState.isPlaying || gameState.isPaused) return;
   gameState.isPaused = true;
+  // Clear velocity so player doesn't drift on resume
+  if (gameState.player) {
+    gameState.player.vx = 0;
+    gameState.player.vy = 0;
+  }
   dom.hud.classList.add("is-hidden");
   showMenu();
   showScreen("pause", false);
@@ -715,19 +853,16 @@ function actionPause() {
 
 function hideMenu() {
   dom.overlay.classList.add("is-hidden");
-  if (dom.menuBgCanvas) {
-    // Pause background animation to save CPU
-    if (menuBgState.animationId) {
-      cancelAnimationFrame(menuBgState.animationId);
-      menuBgState.animationId = null;
-    }
+  if (dom.menuBgCanvas && menuBgState.animationId) {
+    cancelAnimationFrame(menuBgState.animationId);
+    menuBgState.animationId = null;
   }
 }
 
 function showMenu() {
   dom.overlay.classList.remove("is-hidden");
   if (dom.menuBgCanvas && !menuBgState.animationId) {
-    menuBgState.animationId = requestAnimationFrame(function restart(now) {
+    menuBgState.animationId = requestAnimationFrame(function restart() {
       if (!dom.overlay.classList.contains("is-hidden")) {
         drawMenuBackground(0.016);
       }
@@ -742,18 +877,17 @@ function resetGameSession() {
   const player = createPlayerState(arena);
   gameState.arena = arena;
   gameState.player = player;
-  gameState.keys = Object.create(null);
+  gameState.keys.clear();
   updateHud();
 }
 
 /* ==========================================================================
-   PHASE 2 — LEVEL GRID BUILDER
+   LEVEL GRID (Phase 2 preserved)
    ========================================================================== */
 
 function buildLevelGrid() {
   if (!dom.levelGrid) return;
   dom.levelGrid.innerHTML = "";
-
   for (const level of LEVELS) {
     const card = document.createElement("button");
     card.type = "button";
@@ -771,13 +905,12 @@ function buildLevelGrid() {
       gameState.currentLevel = level.id;
       actionStartGame();
     });
-
     dom.levelGrid.appendChild(card);
   }
 }
 
 /* ==========================================================================
-   PHASE 2 — SOUND (WebAudio blips, no assets required)
+   AUDIO (Phase 2 preserved)
    ========================================================================== */
 
 function ensureAudioContext() {
@@ -785,11 +918,7 @@ function ensureAudioContext() {
   if (!appState.audioContext) {
     const Ctx = window.AudioContext || window.webkitAudioContext;
     if (!Ctx) return null;
-    try {
-      appState.audioContext = new Ctx();
-    } catch (e) {
-      return null;
-    }
+    try { appState.audioContext = new Ctx(); } catch (e) { return null; }
   }
   if (appState.audioContext.state === "suspended") {
     appState.audioContext.resume().catch(() => {});
@@ -813,9 +942,7 @@ function playUiClick() {
     osc.connect(gain).connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + 0.12);
-  } catch (e) {
-    /* audio failure is non-fatal */
-  }
+  } catch (e) { /* noop */ }
 }
 
 function setSoundEnabled(enabled) {
@@ -847,35 +974,37 @@ function syncFpsUi() {
     dom.fpsToggleSettings.setAttribute("aria-pressed", String(appState.fpsVisible));
   }
   const fpsItem = dom.hudFps ? dom.hudFps.closest(".hud-item") : null;
-  if (fpsItem) {
-    fpsItem.style.display = appState.fpsVisible ? "" : "none";
+  if (fpsItem) fpsItem.style.display = appState.fpsVisible ? "" : "none";
+}
+
+/* PHASE 3: sync the settings speed slider with appState */
+function syncSpeedUi() {
+  if (dom.speedSlider) {
+    dom.speedSlider.value = String(appState.playerSpeed);
+  }
+  if (dom.speedValueLabel) {
+    dom.speedValueLabel.textContent = Math.round(appState.playerSpeed) + " px/s";
+  }
+}
+
+function syncAnimUi() {
+  if (dom.animToggleSettings) {
+    dom.animToggleSettings.setAttribute("aria-pressed", String(appState.playerAnimation));
   }
 }
 
 /* ==========================================================================
-   PHASE 2 — MENU EVENT WIRING
+   INPUT WIRING (Phase 2 preserved + Phase 3 hardening)
    ========================================================================== */
 
 function handleAction(action) {
   switch (action) {
-    case "start":
-      actionStartGame();
-      break;
-    case "levels":
-      actionOpenLevels();
-      break;
-    case "instructions":
-      showScreen("instructions");
-      break;
-    case "settings":
-      showScreen("settings");
-      break;
-    case "back":
-      goBack();
-      break;
-    case "sound":
-      setSoundEnabled(!appState.soundEnabled);
-      break;
+    case "start": actionStartGame(); break;
+    case "levels": actionOpenLevels(); break;
+    case "instructions": showScreen("instructions"); break;
+    case "settings": showScreen("settings"); break;
+    case "back": goBack(); break;
+    case "sound": setSoundEnabled(!appState.soundEnabled); break;
     case "music":
       appState.musicEnabled = !appState.musicEnabled;
       syncMusicUi();
@@ -886,22 +1015,24 @@ function handleAction(action) {
       syncFpsUi();
       playUiClick();
       break;
-    case "resume":
-      actionResume();
+    case "anim":
+      appState.playerAnimation = !appState.playerAnimation;
+      syncAnimUi();
+      playUiClick();
       break;
-    case "restart":
-      actionRestart();
-      break;
-    case "mainmenu":
-      actionMainMenu();
-      break;
-    default:
-      break;
+    case "resume": actionResume(); break;
+    case "restart": actionRestart(); break;
+    case "mainmenu": actionMainMenu(); break;
+    default: break;
   }
 }
 
+const MOVE_KEYS = new Set([
+  "w", "a", "s", "d",
+  "arrowup", "arrowdown", "arrowleft", "arrowright",
+]);
+
 function setupMenuEvents() {
-  // Delegated clicks for all data-action buttons
   dom.overlay.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
@@ -909,46 +1040,69 @@ function setupMenuEvents() {
     if (action) handleAction(action);
   });
 
-  // Pause button in HUD
-  if (dom.pauseBtn) {
-    dom.pauseBtn.addEventListener("click", actionPause);
+  if (dom.pauseBtn) dom.pauseBtn.addEventListener("click", actionPause);
+
+  // PHASE 3: speed slider live wiring
+  if (dom.speedSlider) {
+    const applySpeed = (value) => {
+      const clamped = Math.max(
+        GAME_CONFIG.player.speedMin,
+        Math.min(GAME_CONFIG.player.speedMax, Number(value))
+      );
+      appState.playerSpeed = clamped;
+      syncSpeedUi();
+      updateHud();
+    };
+    dom.speedSlider.addEventListener("input", (e) => applySpeed(e.target.value));
+    dom.speedSlider.addEventListener("change", (e) => {
+      applySpeed(e.target.value);
+      playUiClick();
+    });
   }
 
-  // Keyboard navigation
+  // PHASE 3: Unified keydown handling — use Set + preventDefault on movement keys
   document.addEventListener("keydown", (e) => {
-    const overlayVisible = !dom.overlay.classList.contains("is-hidden");
+    const key = e.key.toLowerCase();
 
+    // Escape handling
     if (e.key === "Escape") {
       e.preventDefault();
-      if (gameState.isPlaying && !gameState.isPaused) {
-        actionPause();
-      } else if (overlayVisible) {
-        if (appState.currentScreen === "pause") {
-          actionResume();
-        } else if (appState.currentScreen !== "main") {
-          goBack();
-        }
+      const overlayVisible = !dom.overlay.classList.contains("is-hidden");
+      if (gameState.isPlaying && !gameState.isPaused) actionPause();
+      else if (overlayVisible) {
+        if (appState.currentScreen === "pause") actionResume();
+        else if (appState.currentScreen !== "main") goBack();
       }
       return;
     }
 
+    // Movement keys always tracked so state is consistent
+    if (MOVE_KEYS.has(key)) {
+      if (gameState.isPlaying && !gameState.isPaused) {
+        // Prevent page scroll while playing
+        e.preventDefault();
+      }
+      gameState.keys.add(key);
+      return;
+    }
+
+    // Menu keyboard nav (only when overlay visible)
+    const overlayVisible = !dom.overlay.classList.contains("is-hidden");
     if (!overlayVisible) return;
 
-    // Arrow / Tab focus navigation within the active screen
     if (e.key === "ArrowDown" || e.key === "ArrowUp" || e.key === "Tab") {
+      // Arrow keys in menu context should navigate buttons, not move player
+      // (movement keys are handled above but only matter during play)
       const screen = dom.screens[appState.currentScreen];
       if (!screen) return;
       const focusables = Array.from(
         screen.querySelectorAll(
-          ".menu-btn:not([disabled]), .level-card:not([disabled]), .toggle-switch, .sound-toggle"
+          ".menu-btn:not([disabled]), .level-card:not([disabled]), .toggle-switch, .sound-toggle, .speed-slider"
         )
       ).filter((el) => el.offsetParent !== null);
       if (focusables.length === 0) return;
 
-      if (e.key === "Tab") {
-        // Let the browser handle tab order naturally, but keep it inside overlay
-        return;
-      }
+      if (e.key === "Tab") return; // native tab order
 
       e.preventDefault();
       const idx = focusables.indexOf(document.activeElement);
@@ -959,53 +1113,30 @@ function setupMenuEvents() {
         nextIdx = idx <= 0 ? focusables.length - 1 : idx - 1;
       }
       focusables[nextIdx].focus({ preventScroll: true });
-      return;
-    }
-
-    // Enter / Space activates focused element (buttons handle natively)
-    if (e.key === "Enter" || e.key === " ") {
-      const active = document.activeElement;
-      if (active && dom.overlay.contains(active) && active.tagName === "BUTTON") {
-        // Allow native button activation
-        return;
-      }
     }
   });
 
-  // Track movement keys for gameplay
-  document.addEventListener("keydown", (e) => {
-    const key = e.key.toLowerCase();
-    if (
-      key === "w" || key === "a" || key === "s" || key === "d" ||
-      key === "arrowup" || key === "arrowdown" || key === "arrowleft" || key === "arrowright"
-    ) {
-      if (gameState.isPlaying && !gameState.isPaused) {
-        e.preventDefault();
-      }
-      gameState.keys[key] = true;
-    }
-  });
-
+  // PHASE 3: keyup clears from Set — no stuck keys
   document.addEventListener("keyup", (e) => {
     const key = e.key.toLowerCase();
-    gameState.keys[key] = false;
+    gameState.keys.delete(key);
   });
 
-  // Pause when window loses focus
+  // Clear all keys if window loses focus
   window.addEventListener("blur", () => {
-    gameState.keys = Object.create(null);
-    if (gameState.isPlaying && !gameState.isPaused) {
-      actionPause();
+    gameState.keys.clear();
+    if (gameState.player) {
+      gameState.player.vx = 0;
+      gameState.player.vy = 0;
     }
+    if (gameState.isPlaying && !gameState.isPaused) actionPause();
   });
 
-  window.addEventListener("resize", () => {
-    render();
-  });
+  window.addEventListener("resize", () => render());
 }
 
 /* ==========================================================================
-   PHASE 2 — INIT
+   INIT
    ========================================================================== */
 
 function cacheDom() {
@@ -1015,12 +1146,16 @@ function cacheDom() {
   dom.hudLevel = document.getElementById("hudLevel");
   dom.hudTime = document.getElementById("hudTime");
   dom.hudFps = document.getElementById("hudFps");
+  dom.hudSpeed = document.getElementById("hudSpeed");
   dom.pauseBtn = document.getElementById("pauseBtn");
   dom.levelGrid = document.getElementById("levelGrid");
   dom.soundToggleMain = document.getElementById("soundToggleMain");
   dom.soundToggleSettings = document.getElementById("soundToggleSettings");
   dom.musicToggleSettings = document.getElementById("musicToggleSettings");
   dom.fpsToggleSettings = document.getElementById("fpsToggleSettings");
+  dom.speedSlider = document.getElementById("speedSlider");
+  dom.speedValueLabel = document.getElementById("speedValueLabel");
+  dom.animToggleSettings = document.getElementById("animToggleSettings");
 
   for (const name of SCREENS) {
     dom.screens[name] = document.getElementById("screen-" + name);
@@ -1041,12 +1176,13 @@ function initGame() {
     syncSoundUi();
     syncMusicUi();
     syncFpsUi();
+    syncSpeedUi();
+    syncAnimUi();
 
-    // Start on the main menu
     appState.currentScreen = "main";
     if (dom.screens.main) dom.screens.main.classList.add("is-active");
 
-    updateStatus("Phase 2 • Main Menu", "is-ready");
+    updateStatus("Phase 3 • Ready", "is-ready");
     startGameLoop();
   } catch (error) {
     gameState.isRunning = false;
