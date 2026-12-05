@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shrinking Arena — Phase 7: Scoring & Reward System
+   Shrinking Arena — Phase 8: Level 1 – Training Arena
    ========================================================================== */
 
 *,
@@ -36,6 +36,8 @@
   --gold-glow: rgba(251, 191, 36, 0.65);
   --combo: #a855f7;
   --combo-glow: rgba(168, 85, 247, 0.5);
+  --tutorial: #7dd3fc;
+  --tutorial-glow: rgba(125, 211, 252, 0.5);
   --menu-bg: rgba(5, 8, 17, 0.92);
   --btn-bg: rgba(30, 41, 59, 0.7);
   --btn-hover: rgba(56, 189, 248, 0.15);
@@ -245,7 +247,6 @@ body {
   opacity: 0.75;
 }
 
-/* PHASE 7: menu high score chip */
 .menu-highscore {
   display: flex;
   align-items: center;
@@ -439,6 +440,51 @@ body {
   margin-top: -6px;
 }
 
+/* PHASE 8: Tutorial congratulations */
+.tutorial-congrats {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  background: linear-gradient(135deg, rgba(125, 211, 252, 0.12), rgba(56, 189, 248, 0.08));
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  border-radius: 10px;
+  box-shadow: 0 0 24px rgba(125, 211, 252, 0.18);
+  font-size: 0.78rem;
+  color: var(--text-primary);
+  line-height: 1.45;
+  animation: tutorialCongratsIn 0.5s ease-out;
+}
+
+.tutorial-congrats.is-hidden { display: none; }
+
+.tutorial-congrats-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+  flex-shrink: 0;
+}
+
+.tutorial-congrats strong {
+  display: block;
+  color: var(--tutorial);
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: 3px;
+}
+
+.tutorial-congrats p {
+  color: var(--text-muted);
+  font-size: 0.74rem;
+}
+
+@keyframes tutorialCongratsIn {
+  0% { opacity: 0; transform: translateY(-8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
 .gameover-stats {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -485,7 +531,6 @@ body {
 .stat-block--success .stat-value { color: var(--success); }
 .stat-block--victory .stat-value { color: var(--victory); }
 
-/* PHASE 7: bonus breakdown */
 .bonus-breakdown {
   display: flex;
   flex-direction: column;
@@ -513,11 +558,8 @@ body {
   font-weight: 700;
 }
 
-.bonus-line--total span:last-child {
-  font-size: 0.95rem;
-}
+.bonus-line--total span:last-child { font-size: 0.95rem; }
 
-/* PHASE 7: new record banner */
 .new-record-banner {
   display: flex;
   align-items: center;
@@ -537,10 +579,7 @@ body {
   animation: newRecordPulse 1.4s ease-in-out infinite;
 }
 
-.new-record-banner.is-hidden {
-  display: none;
-}
-
+.new-record-banner.is-hidden { display: none; }
 .new-record-icon { font-size: 1rem; }
 
 @keyframes newRecordPulse {
@@ -548,7 +587,7 @@ body {
   50% { box-shadow: 0 0 36px var(--gold-glow), 0 0 60px rgba(251, 191, 36, 0.3); }
 }
 
-/* PHASE 7: leaderboard */
+/* Leaderboard */
 .leaderboard-list {
   display: flex;
   flex-direction: column;
@@ -618,7 +657,7 @@ body {
   text-shadow: 0 0 8px var(--gold-glow);
 }
 
-/* PHASE 7: victory score */
+/* Victory score */
 .victory-score-wrap {
   display: flex;
   flex-direction: column;
@@ -692,7 +731,19 @@ body {
   box-shadow: none;
 }
 
+/* Phase 8: tutorial level gets a distinct accent */
+.level-card.is-tutorial {
+  background: linear-gradient(135deg, rgba(125, 211, 252, 0.18), rgba(56, 189, 248, 0.1));
+  border-color: rgba(125, 211, 252, 0.55);
+}
+.level-card.is-tutorial:hover,
+.level-card.is-tutorial:focus-visible {
+  border-color: var(--tutorial);
+  box-shadow: 0 0 0 1px var(--tutorial), 0 0 22px var(--tutorial-glow);
+}
+
 .level-num { font-size: 1.35rem; font-weight: 800; color: var(--accent-cyan); line-height: 1; }
+.level-card.is-tutorial .level-num { color: var(--tutorial); }
 .level-name {
   font-size: 0.66rem;
   font-weight: 600;
@@ -876,7 +927,7 @@ body {
 .toggle-switch[aria-pressed="true"] .toggle-knob { transform: translateX(21px); }
 
 /* ==========================================================================
-   PHASE 6/7: HUD
+   HUD
    ========================================================================== */
 
 .game-hud {
@@ -943,7 +994,6 @@ body {
   color: #7dd3fc;
 }
 
-/* PHASE 7: combo HUD */
 .hud-item--combo.is-active {
   border-color: var(--combo);
   box-shadow: 0 0 14px var(--combo-glow);
@@ -1009,7 +1059,6 @@ body {
   outline: none;
 }
 
-/* bar blocks */
 .hud-bar-block {
   display: flex;
   flex-direction: column;
@@ -1079,7 +1128,6 @@ body {
   box-shadow: 0 0 10px rgba(249, 115, 22, 0.4);
 }
 
-/* PHASE 7: streak bar */
 .hud-bar-fill--streak {
   background: linear-gradient(90deg, #a855f7, #ec4899, #fbbf24);
   box-shadow: 0 0 12px var(--combo-glow);
@@ -1214,6 +1262,72 @@ body {
 
 .danger-banner-icon { font-size: 0.9rem; }
 
+/* ==========================================================================
+   PHASE 8: TUTORIAL BANNER
+   ========================================================================== */
+
+.tutorial-banner {
+  position: absolute;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: calc(100% - 32px);
+  padding: 10px 18px 10px 14px;
+  background: linear-gradient(135deg, rgba(15, 23, 42, 0.94), rgba(8, 20, 40, 0.96));
+  border: 1px solid rgba(125, 211, 252, 0.5);
+  border-radius: 12px;
+  box-shadow:
+    0 0 26px rgba(125, 211, 252, 0.25),
+    0 8px 22px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  transition: opacity 0.4s ease, visibility 0.4s ease, transform 0.4s ease;
+  backdrop-filter: blur(8px);
+}
+
+.tutorial-banner.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%) translateY(10px);
+}
+
+.tutorial-icon {
+  font-size: 1.4rem;
+  line-height: 1;
+  flex-shrink: 0;
+  animation: tutorialBob 2s ease-in-out infinite;
+}
+
+@keyframes tutorialBob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+.tutorial-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.tutorial-text strong {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--tutorial);
+  text-shadow: 0 0 8px var(--tutorial-glow);
+}
+
+.tutorial-text p {
+  font-size: 0.76rem;
+  color: var(--text-primary);
+  line-height: 1.4;
+}
+
 /* Responsive */
 @media (max-width: 700px) {
   .hud-row { gap: 5px; }
@@ -1225,6 +1339,14 @@ body {
   .hud-survival-status { font-size: 0.55rem; }
   .danger-banner { top: 130px; font-size: 0.62rem; padding: 6px 12px; }
   .score-popup { font-size: 0.78rem; }
+  .tutorial-banner {
+    bottom: 10px;
+    padding: 8px 14px 8px 10px;
+    gap: 8px;
+  }
+  .tutorial-text strong { font-size: 0.62rem; }
+  .tutorial-text p { font-size: 0.68rem; }
+  .tutorial-icon { font-size: 1.1rem; }
 }
 
 @media (max-width: 640px) {
@@ -1241,4 +1363,5 @@ body {
   .menu-nav { gap: 6px; }
   .menu-btn { padding: 8px 14px; }
   .menu-tagline { display: none; }
+  .tutorial-banner { display: none; }
 }

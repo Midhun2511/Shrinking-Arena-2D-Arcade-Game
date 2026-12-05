@@ -1,25 +1,22 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 7: Scoring & Reward System
+ * Shrinking Arena — Phase 8: Level 1 – Training Arena
  *
- * Phase 1: canvas / arena / loop.
- * Phase 2: menu / navigation / settings / pause.
- * Phase 3: character sprite, smooth movement, rotation, speed slider.
- * Phase 4: shrinking arena, danger zone, escalation, game over.
- * Phase 5: AABB collision, obstacles, hazards, health, invulnerability.
- * Phase 6: state machine, centralized tracker, HUD, level-complete/victory.
+ * Phase 1–7 preserved verbatim.
  *
- * Phase 7 additions:
- *  - Continuous survival scoring (10/s) with floating popups
- *  - Collectible gold orbs with combo multipliers (1× → 5×)
- *  - Streak bar with decay; streaks raise multiplier
- *  - Damage breaks combo, encouraging safe play
- *  - localStorage-backed high scores (top 5) + new-record celebration
- *  - Level-clear rewards broken into visible categories
- *  - Duplicate-reward protection (collected-ID sets + scored-level guard)
- *  - Leaderboard screen and menu high-score chip
- *  - Popup layer on canvas-frame for animated "+N" feedback
+ * Phase 8 additions:
+ *  - Level 1 becomes a dedicated tutorial with LARGE arena (800×540) and
+ *    very slow shrink (0.35 px/s per side) that ramps gradually.
+ *  - 60-second beginner-friendly countdown.
+ *  - Two easy obstacles, zero hazards — nothing to fear except the walls.
+ *  - Eight generously placed gold orbs with larger pickup radius.
+ *  - In-canvas tutorial banner with sequenced hints (welcome → move →
+ *    collect → shrink → survive).
+ *  - Safe-zone visual indicators: cyan dashed inset ring, safe-zone glow,
+ *    warning flash when the player drifts close to the edge.
+ *  - Dedicated Level 1 completion messaging and a congratulatory banner.
+ *  - Unlock Levels 2–3 as before; Level 1 automatically unlocks on first play.
  */
 
 /* ==========================================================================
@@ -66,32 +63,57 @@ const GAME_CONFIG = Object.freeze({
     cellSize: 64,
   }),
   scoring: Object.freeze({
-    // Phase 6 base
     perSecond: 10,
     healthBonus: 20,
     timeBonusPerSecond: 15,
     levelClearBonus: 250,
     victoryBonus: 1500,
     popThreshold: 40,
-    // Phase 7 additions
-    orbBasePoints: 50,          // base per orb
-    orbComboStep: 0.5,          // +0.5× per orb in active streak
-    comboMaxMultiplier: 5,      // cap
-    streakWindowSeconds: 2.5,   // time between pickups before streak resets
-    streakDecayPerSecond: 1,    // streak units lost per second past window
-    streakMax: 10,              // hard cap on streak counter
-    streakBonusEvery: 5,        // every 5 streak = flat bonus
+    orbBasePoints: 50,
+    orbComboStep: 0.5,
+    comboMaxMultiplier: 5,
+    streakWindowSeconds: 2.5,
+    streakDecayPerSecond: 1,
+    streakMax: 10,
+    streakBonusEvery: 5,
     streakBonusPoints: 100,
-    // Popup display
-    survivalPopupInterval: 5,   // show +N popup every 5s of survival
+    survivalPopupInterval: 5,
     popupLifetimeMs: 1100,
   }),
   pickups: Object.freeze({
-    count: 6,                   // orbs present in a level
+    count: 6,
     size: 14,
     radius: 7,
-    driftSpeed: 22,             // slow drift px/s
+    driftSpeed: 22,
     respawnOnCollect: false,
+  }),
+  /**
+   * PHASE 8: Level 1 tutorial overrides.
+   * Level 1 uses these values INSTEAD of the defaults so the training
+   * arena can feel spacious and forgiving.
+   */
+  tutorial: Object.freeze({
+    arenaWidth: 800,
+    arenaHeight: 540,
+    timeLimitSeconds: 60,
+    baseShrinkRate: 0.35,          // very slow starting shrink, px/s per side
+    escalationInterval: 15,        // escalate very slowly
+    escalationBonus: 0.6,          // small ramp per stage
+    maxShrinkRate: 4,              // hard cap so it never feels brutal
+    minWidth: 260,                 // bigger floor than default min
+    minHeight: 180,
+    orbCount: 8,
+    orbRadius: 9,
+    orbDriftSpeed: 14,             // slow drift so beginners can catch them
+    pickupCollectRadiusBonus: 8,   // more forgiving grab radius
+    // Tutorial hints shown in the on-canvas banner
+    hints: [
+      { id: "welcome", title: "Welcome to Training!", text: "Let's learn the core mechanic. No hazards here — take your time.", duration: 4.0 },
+      { id: "move", title: "Move your ship", text: "Use W A S D or arrow keys to fly around the arena.", duration: 6.0 },
+      { id: "collect", title: "Collect gold orbs", text: "Fly over the glowing orbs to grab them. Chain pickups for combo points!", duration: 7.0 },
+      { id: "shrink", title: "Watch the walls", text: "The arena shrinks over time. The blue zone is safe — the red zone is deadly.", duration: 8.0 },
+      { id: "survive", title: "Survive the countdown", text: "Stay inside the blue zone until the timer runs out. You've got this!", duration: 9999.0 },
+    ],
   }),
   colors: Object.freeze({
     bgCenter: "#0f172a",
@@ -123,15 +145,23 @@ const GAME_CONFIG = Object.freeze({
     orbMid: "#fbbf24",
     orbEdge: "#f59e0b",
     orbGlow: "rgba(251, 191, 36, 0.7)",
+    // Phase 8 safe-zone indicators
+    safeZoneRing: "rgba(125, 211, 252, 0.55)",
+    safeZoneGlow: "rgba(125, 211, 252, 0.35)",
+    safeZoneWarning: "rgba(251, 191, 36, 0.75)",
   }),
 });
 
 /* ==========================================================================
-   LEVELS
+   LEVELS (Phase 8: Level 1 is the training arena)
    ========================================================================== */
 
 const LEVELS = Object.freeze([
-  { id: 1, name: "Training", shrinkRate: 0,  unlocked: true,  timeLimitSeconds: 30 },
+  {
+    id: 1, name: "Training", unlocked: true, timeLimitSeconds: 60,
+    isTutorial: true,
+    shrinkRate: GAME_CONFIG.tutorial.baseShrinkRate,
+  },
   { id: 2, name: "Collapse", shrinkRate: 4,  unlocked: true,  timeLimitSeconds: 40 },
   { id: 3, name: "Pressure", shrinkRate: 8,  unlocked: true,  timeLimitSeconds: 50 },
   { id: 4, name: "Squeeze",  shrinkRate: 13, unlocked: false, timeLimitSeconds: 60 },
@@ -139,8 +169,12 @@ const LEVELS = Object.freeze([
   { id: 6, name: "Endgame",  shrinkRate: 24, unlocked: false, timeLimitSeconds: 80 },
 ]);
 
+function isTutorialLevel(levelId) {
+  return levelId === 1;
+}
+
 /* ==========================================================================
-   PHASE 6: STATE MACHINE (preserved)
+   STATE MACHINE (preserved)
    ========================================================================== */
 
 const GameStateEnum = Object.freeze({
@@ -160,16 +194,12 @@ const GameState = {
     this.current = newState;
     onStateEnter(newState, payload);
   },
-  is(...states) {
-    return states.includes(this.current);
-  },
-  isPlaying() {
-    return this.current === GameStateEnum.PLAYING;
-  },
+  is(...states) { return states.includes(this.current); },
+  isPlaying() { return this.current === GameStateEnum.PLAYING; },
 };
 
 /* ==========================================================================
-   PHASE 7: HIGH SCORE STORAGE (localStorage)
+   HIGH SCORE STORAGE (preserved)
    ========================================================================== */
 
 const HighScoreStorage = {
@@ -182,14 +212,8 @@ const HighScoreStorage = {
       if (!raw) return [];
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
-      // Validate entries
       return parsed
-        .filter((e) =>
-          e &&
-          typeof e.score === "number" &&
-          isFinite(e.score) &&
-          e.score >= 0
-        )
+        .filter((e) => e && typeof e.score === "number" && isFinite(e.score) && e.score >= 0)
         .map((e) => ({
           score: Math.round(e.score),
           level: Math.max(1, Math.min(LEVELS.length, Number(e.level) || 1)),
@@ -198,30 +222,17 @@ const HighScoreStorage = {
         }))
         .sort((a, b) => b.score - a.score)
         .slice(0, this.MAX_ENTRIES);
-    } catch (e) {
-      return [];
-    }
+    } catch (e) { return []; }
   },
 
   save(entries) {
     try {
-      const trimmed = entries
-        .slice()
-        .sort((a, b) => b.score - a.score)
-        .slice(0, this.MAX_ENTRIES);
+      const trimmed = entries.slice().sort((a, b) => b.score - a.score).slice(0, this.MAX_ENTRIES);
       window.localStorage.setItem(this.KEY, JSON.stringify(trimmed));
       return trimmed;
-    } catch (e) {
-      return entries;
-    }
+    } catch (e) { return entries; }
   },
 
-  /**
-   * Submit a run. Returns { rank, entries, isNewRecord, isTopFive }.
-   * - rank: 1-based position if inserted into top N, else 0
-   * - isNewRecord: true if score is #1
-   * - isTopFive: true if inserted into top N
-   */
   submit(entry) {
     const cleaned = {
       score: Math.round(Math.max(0, Number(entry.score) || 0)),
@@ -229,112 +240,89 @@ const HighScoreStorage = {
       seconds: Math.max(0, Number(entry.seconds) || 0),
       date: new Date().toISOString(),
     };
-
     const existing = this.load();
     const prevBest = existing.length > 0 ? existing[0].score : 0;
     const isNewRecord = cleaned.score > prevBest;
-
     const merged = existing.concat(cleaned).sort((a, b) => b.score - a.score);
     const top = merged.slice(0, this.MAX_ENTRIES);
-    const idx = top.findIndex(
-      (e) => e.date === cleaned.date && e.score === cleaned.score
-    );
+    const idx = top.findIndex((e) => e.date === cleaned.date && e.score === cleaned.score);
     const rank = idx >= 0 ? idx + 1 : 0;
-
     this.save(top);
-
-    return {
-      rank,
-      entries: top,
-      isNewRecord,
-      isTopFive: rank > 0,
-    };
+    return { rank, entries: top, isNewRecord, isTopFive: rank > 0 };
   },
 
-  clear() {
-    try {
-      window.localStorage.removeItem(this.KEY);
-    } catch (e) {}
-  },
+  clear() { try { window.localStorage.removeItem(this.KEY); } catch (e) {} },
 };
 
 /* ==========================================================================
-   PHASE 6/7: CENTRALIZED TRACKER
+   TRACKER (preserved + tutorial hint tracking)
    ========================================================================== */
 
 const tracker = {
-  // Score
   score: 0,
   displayScore: 0,
   scorePopTimer: 0,
   lastScoreChangeAt: 0,
-
-  // Phase 7 scoring sub-totals (informational)
   survivalScore: 0,
   pickupScore: 0,
   bonusScore: 0,
-
-  // Time
   elapsedSeconds: 0,
   levelElapsedSeconds: 0,
   remainingSeconds: 0,
   levelDuration: 0,
-
-  // Level
   currentLevel: 1,
   levelsCompleted: 0,
   totalLevels: LEVELS.length,
-
-  // Health
   health: GAME_CONFIG.player.maxHealth,
   maxHealth: GAME_CONFIG.player.maxHealth,
-
-  // Arena / shrink
   arenaStartWidth: GAME_CONFIG.arena.width,
   arenaStartHeight: GAME_CONFIG.arena.height,
   arenaWidth: GAME_CONFIG.arena.width,
   arenaHeight: GAME_CONFIG.arena.height,
   shrinkProgress: 0,
-
-  // Survival
   survival: 0,
   survivalLabel: "Standby",
   survivalTier: "safe",
-
-  // FPS
   fps: 60,
-
-  // Level rewards
   lastLevelBonus: 0,
   lastBreakdown: { clear: 0, health: 0, time: 0 },
-
-  // Phase 7 combo / streak
   comboMultiplier: 1,
   streak: 0,
-  streakTimer: 0,          // seconds since last pickup
+  streakTimer: 0,
   streakWindow: GAME_CONFIG.scoring.streakWindowSeconds,
   survivalPopupTimer: 0,
-
-  // Duplicate-guard
-  scoredLevels: new Set(), // level IDs already rewarded this session
-
-  // High score state
+  scoredLevels: new Set(),
   highScores: [],
   bestScore: 0,
+  // Phase 8: tutorial hint progression
+  tutorialHintIndex: 0,
+  tutorialHintTimer: 0,
+  tutorialVisible: false,
+  tutorialSeen: false,
+  // Phase 8: safe-zone proximity warning
+  safeZoneWarn: 0,
 };
 
 function resetTrackerForLevel(levelId) {
   const level = LEVELS.find((l) => l.id === levelId) || LEVELS[0];
+  const isTut = isTutorialLevel(level.id);
+
   tracker.currentLevel = level.id;
   tracker.levelElapsedSeconds = 0;
   tracker.levelDuration = level.timeLimitSeconds;
   tracker.remainingSeconds = level.timeLimitSeconds;
   tracker.health = tracker.maxHealth;
-  tracker.arenaWidth = GAME_CONFIG.arena.width;
-  tracker.arenaHeight = GAME_CONFIG.arena.height;
+
+  // Phase 8: tutorial uses larger starting dims tracked here for HUD %
+  const startW = isTut ? GAME_CONFIG.tutorial.arenaWidth : GAME_CONFIG.arena.width;
+  const startH = isTut ? GAME_CONFIG.tutorial.arenaHeight : GAME_CONFIG.arena.height;
+  tracker.arenaStartWidth = startW;
+  tracker.arenaStartHeight = startH;
+  tracker.arenaWidth = startW;
+  tracker.arenaHeight = startH;
   tracker.shrinkProgress = 0;
   tracker.survival = 0;
-  tracker.survivalLabel = "Standby";
+  tracker.survivalLabel = isTut ? "Training" : "Standby";
   tracker.survivalTier = "safe";
   tracker.lastLevelBonus = 0;
   tracker.lastBreakdown = { clear: 0, health: 0, time: 0 };
@@ -342,6 +330,13 @@ function resetTrackerForLevel(levelId) {
   tracker.streak = 0;
   tracker.streakTimer = 0;
   tracker.survivalPopupTimer = 0;
+
+  // Phase 8: reset tutorial state
+  tracker.tutorialHintIndex = 0;
+  tracker.tutorialHintTimer = 0;
+  tracker.tutorialVisible = isTut;
+  tracker.tutorialSeen = isTut;
+  tracker.safeZoneWarn = 0;
 }
 
 function resetTrackerForSession() {
@@ -363,13 +358,6 @@ function resetTrackerForSession() {
   refreshMenuHighscore();
 }
 
-/**
- * Adds points with a category tag. Triggers pop animation and, optionally,
- * a floating popup at world coordinates.
- * @param {number} amount
- * @param {"survival"|"pickup"|"bonus"} category
- * @param {{x?:number,y?:number,label?:string,popup?:boolean}} opts
- */
 function addScore(amount, category = "bonus", opts = {}) {
   if (!Number.isFinite(amount) || amount <= 0) return 0;
   const rounded = Math.round(amount);
@@ -381,7 +369,6 @@ function addScore(amount, category = "bonus", opts = {}) {
   if (rounded >= GAME_CONFIG.scoring.popThreshold) {
     tracker.scorePopTimer = 0.35;
   }
-
   if (opts.popup !== false) {
     const x = typeof opts.x === "number" ? opts.x : GAME_CONFIG.canvas.width / 2;
     const y = typeof opts.y === "number" ? opts.y : 80;
@@ -393,7 +380,6 @@ function addScore(amount, category = "bonus", opts = {}) {
         : "level";
     spawnScorePopup(label, x, y, variant);
   }
-
   return rounded;
 }
 
@@ -403,8 +389,10 @@ function recomputeTracker() {
   const a = gameState.arena;
   tracker.arenaWidth = a.width;
   tracker.arenaHeight = a.height;
-  const minW = GAME_CONFIG.arena.minWidth;
-  const startW = GAME_CONFIG.arena.width;
+
+  const isTut = isTutorialLevel(tracker.currentLevel);
+  const startW = isTut ? GAME_CONFIG.tutorial.arenaWidth : GAME_CONFIG.arena.width;
+  const minW = isTut ? GAME_CONFIG.tutorial.minWidth : GAME_CONFIG.arena.minWidth;
   const denom = Math.max(1, startW - minW);
   tracker.shrinkProgress = Math.max(0, Math.min(1, (startW - a.width) / denom));
 
@@ -420,6 +408,9 @@ function recomputeTracker() {
   } else if (survivalRaw <= 0.4 || tracker.health <= 60) {
     tracker.survivalLabel = "Warning";
     tracker.survivalTier = "warning";
+  } else if (isTut) {
+    tracker.survivalLabel = "Safe zone";
+    tracker.survivalTier = "safe";
   } else {
     tracker.survivalLabel = "Safe";
     tracker.survivalTier = "safe";
@@ -477,15 +468,11 @@ const gameState = {
   damageFlashTimer: 0,
   hitStopTimer: 0,
   lastHazardTick: 0,
-
   scoreAccumulator: 0,
 
-  // Phase 7: pickups (orbs)
   pickups: [],
   collectedPickupIds: new Set(),
   pickupIdCounter: 0,
-
-  // Phase 7: popup particle cleanup
   activePopups: 0,
 };
 
@@ -513,83 +500,30 @@ const appState = {
    ========================================================================== */
 
 const dom = {
-  overlay: null,
-  screens: {},
-  menuBgCanvas: null,
-  menuBgCtx: null,
-  hud: null,
-
-  hudLevel: null,
-  hudLevelItem: null,
-  hudScore: null,
-  hudScoreItem: null,
-  hudCombo: null,
-  hudComboItem: null,
-  hudTimer: null,
-  hudTimerItem: null,
-  hudHealth: null,
-  hudHealthItem: null,
-  hudFps: null,
-  hudFpsItem: null,
-  hudSurvivalFill: null,
-  hudSurvivalPct: null,
-  hudSurvivalStatus: null,
-  hudShrinkFill: null,
-  hudShrinkPct: null,
-  hudArenaSize: null,
-  hudStreak: null,
-  hudStreakFill: null,
-  hudStreakStatus: null,
-  hudStreakBlock: null,
-
-  pauseBtn: null,
-  damageFlash: null,
-  dangerBanner: null,
-
-  // Menu
-  menuHighscoreValue: null,
-  levelGrid: null,
-  leaderboardList: null,
-  clearHighscoresBtn: null,
-
-  soundToggleMain: null,
-  soundToggleSettings: null,
-  musicToggleSettings: null,
-  fpsToggleSettings: null,
-  speedSlider: null,
-  speedValueLabel: null,
-  animToggleSettings: null,
-  shrinkSlider: null,
-  shrinkValueLabel: null,
-  warnToggleSettings: null,
-  debugToggleSettings: null,
-
-  // Game over
-  gameoverReason: null,
-  gameoverScore: null,
-  gameoverTime: null,
-  gameoverLevel: null,
-  gameoverNewRecord: null,
-
-  // Level complete
-  levelCompleteScore: null,
-  levelCompleteTime: null,
-  levelCompleteHealth: null,
-  levelCompleteSubtitle: null,
-  breakClear: null,
-  breakHealth: null,
-  breakTime: null,
-  bonusValue: null,
-
-  // Victory
-  victoryScore: null,
-  victoryTime: null,
-  victoryHealth: null,
-  victoryLevels: null,
-  victoryNewRecord: null,
-
-  // Popup layer
+  overlay: null, screens: {}, menuBgCanvas: null, menuBgCtx: null, hud: null,
+  hudLevel: null, hudLevelItem: null, hudScore: null, hudScoreItem: null,
+  hudCombo: null, hudComboItem: null, hudTimer: null, hudTimerItem: null,
+  hudHealth: null, hudHealthItem: null, hudFps: null, hudFpsItem: null,
+  hudSurvivalFill: null, hudSurvivalPct: null, hudSurvivalStatus: null,
+  hudShrinkFill: null, hudShrinkPct: null, hudArenaSize: null,
+  hudStreak: null, hudStreakFill: null, hudStreakStatus: null, hudStreakBlock: null,
+  pauseBtn: null, damageFlash: null, dangerBanner: null,
+  menuHighscoreValue: null, levelGrid: null, leaderboardList: null, clearHighscoresBtn: null,
+  soundToggleMain: null, soundToggleSettings: null, musicToggleSettings: null,
+  fpsToggleSettings: null, speedSlider: null, speedValueLabel: null,
+  animToggleSettings: null, shrinkSlider: null, shrinkValueLabel: null,
+  warnToggleSettings: null, debugToggleSettings: null,
+  gameoverReason: null, gameoverScore: null, gameoverTime: null,
+  gameoverLevel: null, gameoverNewRecord: null,
+  levelCompleteScore: null, levelCompleteTime: null, levelCompleteHealth: null,
+  levelCompleteSubtitle: null, levelCompleteTitle: null,
+  breakClear: null, breakHealth: null, breakTime: null, bonusValue: null,
+  tutorialCongrats: null,
+  victoryScore: null, victoryTime: null, victoryHealth: null,
+  victoryLevels: null, victoryNewRecord: null,
   popupLayer: null,
+  // Phase 8
+  tutorialBanner: null, tutorialTitle: null, tutorialHint: null,
 };
 
 /* ==========================================================================
@@ -677,8 +611,14 @@ function setupCanvas() {
   gameState.ctx = ctx;
 }
 
-function createArenaState() {
-  const { width, height, cornerRadius, borderWidth, gridSize } = GAME_CONFIG.arena;
+/**
+ * Phase 8: createArenaState uses tutorial dimensions for Level 1.
+ */
+function createArenaState(levelId) {
+  const isTut = isTutorialLevel(levelId ?? tracker.currentLevel);
+  const width = isTut ? GAME_CONFIG.tutorial.arenaWidth : GAME_CONFIG.arena.width;
+  const height = isTut ? GAME_CONFIG.tutorial.arenaHeight : GAME_CONFIG.arena.height;
+  const { cornerRadius, borderWidth, gridSize } = GAME_CONFIG.arena;
   const centerX = GAME_CONFIG.canvas.width / 2;
   const centerY = GAME_CONFIG.canvas.height / 2;
   return {
@@ -687,6 +627,7 @@ function createArenaState() {
     width, height, centerX, centerY,
     cornerRadius, borderWidth, gridSize,
     baseWidth: width, baseHeight: height,
+    isTutorial: isTut,
   };
 }
 
@@ -710,7 +651,7 @@ function createPlayerState(arena) {
 }
 
 function initializeGameState() {
-  const arena = createArenaState();
+  const arena = createArenaState(tracker.currentLevel);
   const player = createPlayerState(arena);
   gameState.arena = arena;
   gameState.player = player;
@@ -725,7 +666,9 @@ function initializeGameState() {
 }
 
 /* ==========================================================================
-   PHASE 5 — WORLD BUILDING (preserved)
+   PHASE 8 — TUTORIAL WORLD BUILDING
+   Level 1 uses a spacious 800x540 arena with two tiny obstacles and
+   zero hazards. Orbs are placed generously so the player can chain pickups.
    ========================================================================== */
 
 function buildObstaclesForLevel(levelId, arena) {
@@ -738,28 +681,31 @@ function buildObstaclesForLevel(levelId, arena) {
     x, y, width: w, height: h, right: x + w, bottom: y + h,
   });
 
-  switch (levelId) {
-    case 1:
-      obstacles.push(mk(cx - 200, cy - 80, 60, 30));
-      obstacles.push(mk(cx + 140, cy + 50, 60, 30));
-      hazards.push(mk(cx - 60, cy - 140, 120, 40));
-      break;
-    case 2:
-      obstacles.push(mk(cx - 220, cy - 100, 80, 36));
-      obstacles.push(mk(cx + 140, cy - 100, 80, 36));
-      obstacles.push(mk(cx - 60, cy + 60, 120, 36));
-      hazards.push(mk(cx - 140, cy - 40, 60, 80));
-      hazards.push(mk(cx + 80, cy - 40, 60, 80));
-      break;
-    case 3:
-    default:
-      obstacles.push(mk(cx - 240, cy - 120, 70, 40));
-      obstacles.push(mk(cx + 170, cy - 120, 70, 40));
-      obstacles.push(mk(cx - 240, cy + 80, 70, 40));
-      obstacles.push(mk(cx + 170, cy + 80, 70, 40));
-      hazards.push(mk(cx - 40, cy - 160, 80, 50));
-      hazards.push(mk(cx - 40, cy + 110, 80, 50));
-      break;
+  if (isTutorialLevel(levelId)) {
+    // Phase 8: two tiny obstacles placed off-center so the player's spawn
+    // and major travel lanes stay clear.
+    obstacles.push(mk(cx - 260, cy - 130, 70, 26));
+    obstacles.push(mk(cx + 190, cy + 105, 70, 26));
+    // No hazards on the tutorial level.
+  } else {
+    switch (levelId) {
+      case 2:
+        obstacles.push(mk(cx - 220, cy - 100, 80, 36));
+        obstacles.push(mk(cx + 140, cy - 100, 80, 36));
+        obstacles.push(mk(cx - 60, cy + 60, 120, 36));
+        hazards.push(mk(cx - 140, cy - 40, 60, 80));
+        hazards.push(mk(cx + 80, cy - 40, 60, 80));
+        break;
+      case 3:
+      default:
+        obstacles.push(mk(cx - 240, cy - 120, 70, 40));
+        obstacles.push(mk(cx + 170, cy - 120, 70, 40));
+        obstacles.push(mk(cx - 240, cy + 80, 70, 40));
+        obstacles.push(mk(cx + 170, cy + 80, 70, 40));
+        hazards.push(mk(cx - 40, cy - 160, 80, 50));
+        hazards.push(mk(cx - 40, cy + 110, 80, 50));
+        break;
+    }
   }
 
   for (const o of obstacles) { o.right = o.x + o.width; o.bottom = o.y + o.height; }
@@ -769,15 +715,19 @@ function buildObstaclesForLevel(levelId, arena) {
 }
 
 /**
- * Phase 7: spawn collectible gold orbs. Positions avoid obstacles, hazards,
- * arena walls, and the player spawn.
+ * Phase 8: orbs get tutorial-specific count, radius, and drift.
+ * Placement avoids obstacles (no hazards in tutorial), walls, and spawn.
  */
 function buildPickupsForLevel(levelId, arena) {
   gameState.pickups = [];
   gameState.collectedPickupIds.clear();
   gameState.pickupIdCounter = 0;
 
+  const isTut = isTutorialLevel(levelId);
   const cfg = GAME_CONFIG.pickups;
+  const orbCount = isTut ? GAME_CONFIG.tutorial.orbCount : cfg.count;
+  const orbRadius = isTut ? GAME_CONFIG.tutorial.orbRadius : cfg.radius;
+  const driftSpeed = isTut ? GAME_CONFIG.tutorial.orbDriftSpeed : cfg.driftSpeed;
   const padding = 24;
   const player = gameState.player;
 
@@ -793,7 +743,7 @@ function buildPickupsForLevel(levelId, arena) {
     if (player) {
       const pcx = player.x + player.width / 2;
       const pcy = player.y + player.height / 2;
-      const r = cfg.radius;
+      const r = orbRadius;
       if (!(rect.x + rect.w <= pcx - 40 || rect.x >= pcx + 40 ||
             rect.y + rect.h <= pcy - 40 || rect.y >= pcy + 40)) return true;
     }
@@ -806,9 +756,9 @@ function buildPickupsForLevel(levelId, arena) {
   const maxY = arena.y + arena.height - padding;
 
   let attempts = 0;
-  while (gameState.pickups.length < cfg.count && attempts < 200) {
+  while (gameState.pickups.length < orbCount && attempts < 300) {
     attempts++;
-    const r = cfg.radius;
+    const r = orbRadius;
     const x = minX + Math.random() * Math.max(1, (maxX - minX)) - r;
     const y = minY + Math.random() * Math.max(1, (maxY - minY)) - r;
     const rect = { x: x - r, y: y - r, w: r * 2, h: r * 2 };
@@ -819,8 +769,8 @@ function buildPickupsForLevel(levelId, arena) {
       id: gameState.pickupIdCounter,
       x, y,
       baseX: x, baseY: y,
-      vx: (Math.random() - 0.5) * cfg.driftSpeed,
-      vy: (Math.random() - 0.5) * cfg.driftSpeed,
+      vx: (Math.random() - 0.5) * driftSpeed,
+      vy: (Math.random() - 0.5) * driftSpeed,
       phase: Math.random() * Math.PI * 2,
       bornAt: performance.now(),
       alive: true,
@@ -830,7 +780,7 @@ function buildPickupsForLevel(levelId, arena) {
 }
 
 /* ==========================================================================
-   PHASE 5 — COLLISION (preserved)
+   COLLISION
    ========================================================================== */
 
 function aabbOverlap(a, b) {
@@ -941,9 +891,6 @@ function movePlayerWithCollision(dx, dy) {
   return { blockedX, blockedY, obstacleHit };
 }
 
-/**
- * Phase 7: damage now also breaks the combo streak.
- */
 function damagePlayer(amount, reason) {
   const p = gameState.player;
   if (!p) return false;
@@ -956,7 +903,6 @@ function damagePlayer(amount, reason) {
   gameState.shake.intensity = Math.min(1, gameState.shake.intensity + 0.55);
   gameState.damageFlashTimer = 0.22;
 
-  // Break combo
   if (tracker.comboMultiplier > 1 || tracker.streak > 0) {
     tracker.comboMultiplier = 1;
     tracker.streak = 0;
@@ -969,20 +915,16 @@ function damagePlayer(amount, reason) {
   }
 
   playHitSound();
-
-  if (p.health <= 0) {
-    triggerGameOver(reason || "You took too much damage.");
-  }
+  if (p.health <= 0) triggerGameOver(reason || "You took too much damage.");
   return true;
 }
 
 /* ==========================================================================
-   PHASE 7: FLOATING SCORE POPUPS
+   SCORE POPUPS
    ========================================================================== */
 
 function spawnScorePopup(text, worldX, worldY, variant = "level") {
   if (!dom.popupLayer || !gameState.canvas) return;
-  // Convert world (canvas) coords to popup-layer percentages
   const cw = GAME_CONFIG.canvas.width;
   const ch = GAME_CONFIG.canvas.height;
   const pctX = (worldX / cw) * 100;
@@ -1059,6 +1001,76 @@ function drawDangerZone(ctx, arena) {
   ctx.restore();
 }
 
+/**
+ * Phase 8: Safe-zone visual indicators.
+ *  - Cyan dashed inset ring inside the arena
+ *  - Soft cyan glow around the arena when player is well inside
+ *  - Amber flash when player drifts close to the walls
+ */
+function drawSafeZoneIndicator(ctx, arena) {
+  const { safeZoneRing, safeZoneGlow, safeZoneWarning } = GAME_CONFIG.colors;
+  const p = gameState.player;
+  if (!p) return;
+
+  const inset = 18;
+  const ix = arena.x + inset;
+  const iy = arena.y + inset;
+  const iw = Math.max(1, arena.width - inset * 2);
+  const ih = Math.max(1, arena.height - inset * 2);
+
+  // Compute player distance from safe zone edges
+  const pad = 34;
+  const nearLeft = p.x < arena.x + pad;
+  const nearRight = p.x + p.width > arena.x + arena.width - pad;
+  const nearTop = p.y < arena.y + pad;
+  const nearBottom = p.y + p.height > arena.y + arena.height - pad;
+  const nearEdge = nearLeft || nearRight || nearTop || nearBottom;
+
+  // Store warning strength for other renderers
+  tracker.safeZoneWarn = nearEdge ? Math.min(1, tracker.safeZoneWarn + 0.08) : Math.max(0, tracker.safeZoneWarn - 0.05);
+
+  const isTut = isTutorialLevel(tracker.currentLevel);
+  if (!isTut && !GameState.isPlaying()) return;
+
+  const t = performance.now() / 1000;
+
+  // Outer glow
+  ctx.save();
+  const glowAlpha = 0.35 + Math.sin(t * 1.8) * 0.15;
+  ctx.strokeStyle = nearEdge ? safeZoneWarning : "rgba(125, 211, 252, " + glowAlpha + ")";
+  ctx.lineWidth = 3;
+  ctx.shadowColor = nearEdge ? "rgba(251, 191, 36, 0.55)" : safeZoneGlow;
+  ctx.shadowBlur = 14;
+  traceRoundedRect(ctx, arena.x, arena.y, arena.width, arena.height, arena.cornerRadius);
+  ctx.stroke();
+  ctx.shadowBlur = 0;
+
+  // Inner dashed safe ring
+  ctx.strokeStyle = nearEdge ? "rgba(251, 191, 36, 0.8)" : safeZoneRing;
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([8, 6]);
+  traceRoundedRect(ctx, ix, iy, iw, ih, Math.max(4, arena.cornerRadius - 2));
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Corner accent ticks on the safe ring
+  const tl = 14;
+  ctx.strokeStyle = nearEdge ? "rgba(251, 191, 36, 0.95)" : "rgba(125, 211, 252, 0.85)";
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  // TL
+  ctx.moveTo(ix, iy + tl); ctx.lineTo(ix, iy); ctx.lineTo(ix + tl, iy);
+  // TR
+  ctx.moveTo(ix + iw - tl, iy); ctx.lineTo(ix + iw, iy); ctx.lineTo(ix + iw, iy + tl);
+  // BL
+  ctx.moveTo(ix, iy + ih - tl); ctx.lineTo(ix, iy + ih); ctx.lineTo(ix + tl, iy + ih);
+  // BR
+  ctx.moveTo(ix + iw - tl, iy + ih); ctx.lineTo(ix + iw, iy + ih); ctx.lineTo(ix + iw, iy + ih - tl);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
 function drawArena(ctx, arena) {
   const { arenaFill, arenaGrid, arenaCenterMark, arenaBorder, arenaGlow, arenaBracket } =
     GAME_CONFIG.colors;
@@ -1089,6 +1101,9 @@ function drawArena(ctx, arena) {
   ctx.restore();
 
   drawCornerBrackets(ctx, arena, 14, 8, arenaBracket);
+
+  // Phase 8: safe-zone indicator drawn here
+  drawSafeZoneIndicator(ctx, arena);
 
   if (GameState.isPlaying() && gameState.shrink.baseRate > 0) {
     drawShrinkArrows(ctx, arena);
@@ -1160,9 +1175,6 @@ function drawHazards(ctx) {
   }
 }
 
-/**
- * Phase 7: draw collectible gold orbs with pulsing glow and combo tint.
- */
 function drawPickups(ctx) {
   const { orbCore, orbMid, orbEdge, orbGlow } = GAME_CONFIG.colors;
   const t = performance.now() / 1000;
@@ -1176,11 +1188,9 @@ function drawPickups(ctx) {
     const r = p.radius;
 
     ctx.save();
-    // Outer glow
     ctx.shadowColor = orbGlow;
     ctx.shadowBlur = 14 + comboBoost * 10;
 
-    // Radial fill
     const grad = ctx.createRadialGradient(cx, cy, 1, cx, cy, r);
     grad.addColorStop(0, orbCore);
     grad.addColorStop(0.5, orbMid);
@@ -1190,7 +1200,6 @@ function drawPickups(ctx) {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // Outer ring
     ctx.shadowBlur = 0;
     ctx.strokeStyle = "rgba(254, 243, 199, 0.8)";
     ctx.lineWidth = 1.4;
@@ -1198,7 +1207,6 @@ function drawPickups(ctx) {
     ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Combo boost accent (purple arc when combo is active)
     if (comboBoost > 0.02) {
       ctx.strokeStyle = "rgba(168, 85, 247, " + (0.6 * comboBoost) + ")";
       ctx.lineWidth = 2;
@@ -1207,7 +1215,6 @@ function drawPickups(ctx) {
       ctx.stroke();
     }
 
-    // Sparkle highlight
     ctx.fillStyle = "rgba(255, 255, 255, 0.85)";
     ctx.beginPath();
     ctx.arc(cx - r * 0.35, cy - r * 0.35, r * 0.22, 0, Math.PI * 2);
@@ -1390,22 +1397,32 @@ function readMovementInput() {
 function getCurrentShrinkRate() {
   const s = gameState.shrink;
   const effectiveBase = s.baseRate > 0 ? s.baseRate : 0;
-  const raw = effectiveBase + s.stage * GAME_CONFIG.shrink.escalationBonus;
-  return Math.min(GAME_CONFIG.shrink.max, raw);
+  const bonus = s.stage * GAME_CONFIG.shrink.escalationBonus;
+  return Math.min(GAME_CONFIG.shrink.max, effectiveBase + bonus);
 }
 
+/**
+ * Phase 8: tutorial-specific escalation. Slower interval, smaller bonus,
+ * lower hard cap.
+ */
 function updateShrinkEscalation(dt) {
   const s = gameState.shrink;
+  const isTut = isTutorialLevel(tracker.currentLevel);
   const cfg = GAME_CONFIG.shrink;
   if (s.baseRate <= 0) return;
-  const maxStage = Math.ceil((cfg.max - s.baseRate) / cfg.escalationBonus);
+
+  const interval = isTut ? GAME_CONFIG.tutorial.escalationInterval : cfg.escalationInterval;
+  const bonus = isTut ? GAME_CONFIG.tutorial.escalationBonus : cfg.escalationBonus;
+  const maxRate = isTut ? GAME_CONFIG.tutorial.maxShrinkRate : cfg.max;
+  const maxStage = Math.ceil((maxRate - s.baseRate) / Math.max(0.01, bonus));
+
   if (s.stage >= maxStage) {
     s.warningActive = false;
     s.vignetteAlpha = lerp(s.vignetteAlpha, 0, Math.min(1, dt * 4));
     return;
   }
   s.stageTimer += dt;
-  const timeLeft = cfg.escalationInterval - s.stageTimer;
+  const timeLeft = interval - s.stageTimer;
   if (!s.warningActive && timeLeft <= cfg.warningLeadTime) {
     s.warningActive = true; s.warningTimer = 0;
   }
@@ -1417,7 +1434,7 @@ function updateShrinkEscalation(dt) {
   } else {
     s.vignetteAlpha = lerp(s.vignetteAlpha, 0, Math.min(1, dt * 4));
   }
-  if (s.stageTimer >= cfg.escalationInterval) {
+  if (s.stageTimer >= interval) {
     s.stage += 1; s.stageTimer = 0;
     s.warningActive = false; s.warningTimer = 0;
     playShrinkAlarm();
@@ -1426,14 +1443,21 @@ function updateShrinkEscalation(dt) {
 
 function lerp(a, b, t) { return a + (b - a) * t; }
 
+/**
+ * Phase 8: applyArenaShrink uses tutorial minimums for Level 1.
+ */
 function applyArenaShrink(dt) {
   const a = gameState.arena;
   const rate = getCurrentShrinkRate();
   if (rate <= 0) return;
-  const cfg = GAME_CONFIG.arena;
+
+  const isTut = isTutorialLevel(tracker.currentLevel);
+  const minW = isTut ? GAME_CONFIG.tutorial.minWidth : GAME_CONFIG.arena.minWidth;
+  const minH = isTut ? GAME_CONFIG.tutorial.minHeight : GAME_CONFIG.arena.minHeight;
+
   const amount = rate * dt;
-  const newW = Math.max(cfg.minWidth, a.width - amount * 2);
-  const newH = Math.max(cfg.minHeight, a.height - amount * 2);
+  const newW = Math.max(minW, a.width - amount * 2);
+  const newH = Math.max(minH, a.height - amount * 2);
   const dw = (a.width - newW) / 2;
   const dh = (a.height - newH) / 2;
   if (dw > 0) { a.width = newW; a.x += dw; }
@@ -1461,11 +1485,10 @@ function updateDangerState() {
 }
 
 /* ==========================================================================
-   PHASE 7: PICKUP UPDATE + COLLECTION
+   PICKUP UPDATE + COLLECTION
    ========================================================================== */
 
 function updatePickups(dt) {
-  const cfg = GAME_CONFIG.pickups;
   const arena = gameState.arena;
   const player = gameState.player;
   const playerRect = {
@@ -1474,12 +1497,14 @@ function updatePickups(dt) {
   };
   const pcx = player.centerX;
   const pcy = player.centerY;
-  const collectR = player.width / 2 + 6;
+  const isTut = isTutorialLevel(tracker.currentLevel);
+  const collectR = player.width / 2 + (isTut
+    ? GAME_CONFIG.tutorial.pickupCollectRadiusBonus
+    : 6);
 
   for (const p of gameState.pickups) {
     if (!p.alive) continue;
 
-    // Drift + bounce off arena walls
     p.x += p.vx * dt;
     p.y += p.vy * dt;
     const margin = p.radius + 4;
@@ -1488,10 +1513,8 @@ function updatePickups(dt) {
     if (p.y < arena.y + margin) { p.y = arena.y + margin; p.vy = Math.abs(p.vy); }
     if (p.y > arena.y + arena.height - margin) { p.y = arena.y + arena.height - margin; p.vy = -Math.abs(p.vy); }
 
-    // Bounce off obstacles
     for (const o of gameState.obstacles) {
       if (circleRectOverlap(p.x, p.y, p.radius, o)) {
-        // Simple push-out + reflect
         const closestX = Math.max(o.x, Math.min(p.x, o.x + o.width));
         const closestY = Math.max(o.y, Math.min(p.y, o.y + o.height));
         const dx = p.x - closestX;
@@ -1513,7 +1536,6 @@ function updatePickups(dt) {
       }
     }
 
-    // Collection check
     if (!gameState.collectedPickupIds.has(p.id)) {
       if (circleRectOverlap(p.x, p.y, p.radius, playerRect) ||
           Math.hypot(p.x - pcx, p.y - pcy) <= collectR) {
@@ -1530,7 +1552,6 @@ function collectPickup(pickup) {
   pickup.alive = false;
   gameState.collectedPickupIds.add(pickup.id);
 
-  // Streak window logic: if within window, increment; else start new at 1
   const cfg = GAME_CONFIG.scoring;
   if (tracker.streakTimer <= cfg.streakWindowSeconds) {
     tracker.streak = Math.min(cfg.streakMax, tracker.streak + 1);
@@ -1539,15 +1560,12 @@ function collectPickup(pickup) {
   }
   tracker.streakTimer = 0;
 
-  // Multiplier scales with streak
   tracker.comboMultiplier = Math.min(
     cfg.comboMaxMultiplier,
     1 + (tracker.streak - 1) * cfg.orbComboStep
   );
 
-  const base = cfg.orbBasePoints;
-  const gained = Math.round(base * tracker.comboMultiplier);
-
+  const gained = Math.round(cfg.orbBasePoints * tracker.comboMultiplier);
   addScore(gained, "pickup", {
     x: pickup.x,
     y: pickup.y,
@@ -1556,7 +1574,6 @@ function collectPickup(pickup) {
       : ""),
   });
 
-  // Streak milestone bonus (every N pickups)
   if (tracker.streak > 0 && tracker.streak % cfg.streakBonusEvery === 0) {
     addScore(cfg.streakBonusPoints, "bonus", {
       x: pickup.x,
@@ -1565,27 +1582,74 @@ function collectPickup(pickup) {
     });
   }
 
+  // Phase 8: on the tutorial, advance hint if the player has just grabbed
+  // their first orb.
+  if (isTutorialLevel(tracker.currentLevel) &&
+      tracker.tutorialHintIndex < 2 &&
+      gameState.collectedPickupIds.size >= 1) {
+    // We jump to the "shrink" hint (index 3 is "shrink")
+    if (tracker.tutorialHintIndex < 3) {
+      tracker.tutorialHintIndex = 3;
+      tracker.tutorialHintTimer = 0;
+    }
+  }
+
   playPickupSound(tracker.streak);
 }
 
 function updateStreak(dt) {
   const cfg = GAME_CONFIG.scoring;
-  if (tracker.streak <= 0) {
-    tracker.comboMultiplier = 1;
-    return;
-  }
+  if (tracker.streak <= 0) { tracker.comboMultiplier = 1; return; }
   tracker.streakTimer += dt;
   if (tracker.streakTimer > cfg.streakWindowSeconds) {
-    // Decay streak over time
     const overshoot = tracker.streakTimer - cfg.streakWindowSeconds;
     if (overshoot >= cfg.streakDecayPerSecond) {
       tracker.streak = Math.max(0, tracker.streak - Math.floor(overshoot));
       tracker.streakTimer = cfg.streakWindowSeconds;
-      tracker.comboMultiplier = Math.max(
-        1,
-        1 + (tracker.streak - 1) * cfg.orbComboStep
-      );
+      tracker.comboMultiplier = Math.max(1, 1 + (tracker.streak - 1) * cfg.orbComboStep);
     }
+  }
+}
+
+/* ==========================================================================
+   PHASE 8: TUTORIAL HINT PROGRESSION
+   ========================================================================== */
+
+function updateTutorialHints(dt) {
+  if (!isTutorialLevel(tracker.currentLevel)) {
+    tracker.tutorialVisible = false;
+    hideTutorialBanner();
+    return;
+  }
+
+  const hints = GAME_CONFIG.tutorial.hints;
+  if (!hints || hints.length === 0) return;
+
+  tracker.tutorialVisible = true;
+  tracker.tutorialHintTimer += dt;
+
+  const hint = hints[tracker.tutorialHintIndex];
+  if (!hint) return;
+
+  // Advance after `duration` seconds
+  if (tracker.tutorialHintTimer >= hint.duration) {
+    if (tracker.tutorialHintIndex < hints.length - 1) {
+      tracker.tutorialHintIndex += 1;
+      tracker.tutorialHintTimer = 0;
+    }
+  }
+
+  // Show the banner in the DOM
+  if (dom.tutorialBanner) {
+    dom.tutorialBanner.classList.remove("is-hidden");
+    if (dom.tutorialTitle) dom.tutorialTitle.textContent = hint.title;
+    if (dom.tutorialHint) dom.tutorialHint.textContent = hint.text;
+  }
+}
+
+function hideTutorialBanner() {
+  if (dom.tutorialBanner) {
+    dom.tutorialBanner.classList.add("is-hidden");
   }
 }
 
@@ -1601,7 +1665,7 @@ function update(deltaTimeSeconds) {
   tracker.levelElapsedSeconds += dt;
   tracker.remainingSeconds = Math.max(0, tracker.remainingSeconds - dt);
 
-  // --- Phase 7: survival scoring (10/s, popup every 5s) ---
+  // Survival scoring
   gameState.scoreAccumulator += dt * GAME_CONFIG.scoring.perSecond;
   const whole = Math.floor(gameState.scoreAccumulator);
   if (whole > 0) {
@@ -1616,6 +1680,9 @@ function update(deltaTimeSeconds) {
     const amount = GAME_CONFIG.scoring.perSecond * GAME_CONFIG.scoring.survivalPopupInterval;
     spawnScorePopup("+" + amount, px, py, "survival");
   }
+
+  // Phase 8: tutorial hints
+  updateTutorialHints(dt);
 
   const p = gameState.player;
   const a = gameState.arena;
@@ -1683,14 +1750,14 @@ function update(deltaTimeSeconds) {
   updateShrinkEscalation(dt);
   applyArenaShrink(dt);
 
-  // Danger → instant game over
+  // Danger detection
   const justEnteredDanger = updateDangerState();
   if (justEnteredDanger) {
     triggerGameOver("You were caught in the danger zone.");
     return;
   }
 
-  // Hazard damage
+  // Hazard damage (tutorial has none)
   gameState.lastHazardTick += dt;
   if (gameState.lastHazardTick >= cfg.contactCooldown) {
     const candidates = queryGrid(
@@ -1729,12 +1796,10 @@ function update(deltaTimeSeconds) {
     p.centerY = p.y + p.height / 2;
   }
 
-  // Phase 7: pickups + streak
   updatePickups(dt);
   updateStreak(dt);
   updateFeedbackTimers(dt);
 
-  // Level complete
   if (tracker.remainingSeconds <= 0 && GameState.isPlaying()) {
     triggerLevelComplete();
     return;
@@ -1769,6 +1834,7 @@ function onStateEnter(newState) {
     case GameStateEnum.MENU:
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
+      hideTutorialBanner();
       showMenu();
       break;
     case GameStateEnum.PLAYING:
@@ -1778,6 +1844,7 @@ function onStateEnter(newState) {
     case GameStateEnum.PAUSED:
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
+      hideTutorialBanner();
       showMenu();
       break;
     case GameStateEnum.LEVEL_COMPLETE:
@@ -1785,6 +1852,7 @@ function onStateEnter(newState) {
     case GameStateEnum.VICTORY:
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
+      hideTutorialBanner();
       showMenu();
       break;
   }
@@ -1797,11 +1865,11 @@ function startSessionAtLevel(levelId) {
   resetWorldForLevel(levelId);
   buildPickupsForLevel(levelId, gameState.arena);
   GameState.enter(GameStateEnum.PLAYING);
-  updateStatus("Playing • Level " + levelId, "is-ready");
+  updateStatus("Playing • Level " + levelId + (isTutorialLevel(levelId) ? " (Training)" : ""), "is-ready");
 }
 
 function resetWorldForLevel(levelId) {
-  const arena = createArenaState();
+  const arena = createArenaState(levelId);
   const player = createPlayerState(arena);
   gameState.arena = arena;
   gameState.player = player;
@@ -1818,12 +1886,19 @@ function resetWorldForLevel(levelId) {
   rebuildSpatialGrid();
 
   const level = LEVELS.find((l) => l.id === levelId);
-  let baseRate = appState.shrinkSpeed;
-  if (level && level.shrinkRate > 0) {
-    baseRate = Math.max(level.shrinkRate, appState.shrinkSpeed);
-  } else if (level && level.id === 1) {
-    baseRate = 0;
+  const isTut = isTutorialLevel(levelId);
+
+  // Phase 8: tutorial base rate honours its own slow starting value.
+  let baseRate;
+  if (isTut) {
+    baseRate = GAME_CONFIG.tutorial.baseShrinkRate;
+  } else {
+    baseRate = appState.shrinkSpeed;
+    if (level && level.shrinkRate > 0) {
+      baseRate = Math.max(level.shrinkRate, appState.shrinkSpeed);
+    }
   }
+
   gameState.shrink = {
     baseRate,
     stage: 0, stageTimer: 0,
@@ -1832,9 +1907,6 @@ function resetWorldForLevel(levelId) {
   };
 }
 
-/**
- * Phase 7: submit run to high-score system, then transition to GAME_OVER.
- */
 function triggerGameOver(reason) {
   if (GameState.is(GameStateEnum.GAME_OVER, GameStateEnum.VICTORY, GameStateEnum.LEVEL_COMPLETE)) return;
   if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
@@ -1857,18 +1929,16 @@ function triggerGameOver(reason) {
 }
 
 /**
- * Phase 7: level completion — guarded against duplicate rewards.
+ * Phase 8: level completion uses tutorial-specific banner + messaging.
  */
 function triggerLevelComplete() {
   if (!GameState.isPlaying()) return;
   if (gameState.player) { gameState.player.vx = 0; gameState.player.vy = 0; }
 
   const levelId = tracker.currentLevel;
+  const isTut = isTutorialLevel(levelId);
 
-  // Duplicate-reward guard
-  if (tracker.scoredLevels.has(levelId)) {
-    // Already awarded; skip bonus but proceed to transition.
-  } else {
+  if (!tracker.scoredLevels.has(levelId)) {
     const level = LEVELS.find((l) => l.id === levelId);
     const timeLeft = Math.max(0, tracker.remainingSeconds);
     const health = Math.max(0, Math.round(tracker.health));
@@ -1881,7 +1951,6 @@ function triggerLevelComplete() {
     tracker.lastBreakdown = { clear: clearBonus, health: healthBonus, time: timeBonus };
     tracker.lastLevelBonus = total;
 
-    // Popup near the top center for the level total
     addScore(total, "bonus", {
       x: GAME_CONFIG.canvas.width / 2,
       y: 120,
@@ -1892,12 +1961,29 @@ function triggerLevelComplete() {
   }
 
   tracker.levelsCompleted = Math.max(tracker.levelsCompleted, levelId);
-
   const nextId = levelId + 1;
-  const nextLevel = LEVELS.find((l) => l.id === nextId);
-  if (nextLevel) appState.unlockedLevelIds.add(nextId);
+  if (LEVELS.find((l) => l.id === nextId)) appState.unlockedLevelIds.add(nextId);
 
   const health = Math.max(0, Math.round(tracker.health));
+
+  // Phase 8: tutorial-specific messaging
+  if (dom.levelCompleteTitle) {
+    dom.levelCompleteTitle.textContent = isTut ? "Training Complete!" : "Level Complete";
+  }
+  if (dom.levelCompleteSubtitle) {
+    const level = LEVELS.find((l) => l.id === levelId);
+    if (isTut) {
+      dom.levelCompleteSubtitle.textContent = "You mastered the shrinking mechanic. The arena awaits!";
+    } else {
+      dom.levelCompleteSubtitle.textContent = level
+        ? "Level " + level.id + " — " + level.name + " cleared!"
+        : "Level cleared!";
+    }
+  }
+  if (dom.tutorialCongrats) {
+    dom.tutorialCongrats.classList.toggle("is-hidden", !isTut);
+  }
+
   if (dom.levelCompleteScore) dom.levelCompleteScore.textContent = String(tracker.score);
   if (dom.levelCompleteTime) dom.levelCompleteTime.textContent = tracker.elapsedSeconds.toFixed(1) + "s";
   if (dom.levelCompleteHealth) dom.levelCompleteHealth.textContent = String(health);
@@ -1905,29 +1991,19 @@ function triggerLevelComplete() {
   if (dom.breakHealth) dom.breakHealth.textContent = "+" + tracker.lastBreakdown.health;
   if (dom.breakTime) dom.breakTime.textContent = "+" + tracker.lastBreakdown.time;
   if (dom.bonusValue) dom.bonusValue.textContent = "+" + tracker.lastLevelBonus;
-  if (dom.levelCompleteSubtitle) {
-    const level = LEVELS.find((l) => l.id === levelId);
-    dom.levelCompleteSubtitle.textContent = level
-      ? "Level " + level.id + " — " + level.name + " cleared!"
-      : "Level cleared!";
-  }
 
   recomputeTracker();
   renderHud();
 
-  if (levelId >= LEVELS.length) {
-    triggerVictory();
-    return;
-  }
+  if (levelId >= LEVELS.length) { triggerVictory(); return; }
 
   GameState.enter(GameStateEnum.LEVEL_COMPLETE);
   showScreen("levelcomplete", false);
-  updateStatus("Level Complete", "is-ready");
+  updateStatus(isTut ? "Training Complete" : "Level Complete", "is-ready");
   playVictorySound();
 }
 
 function triggerVictory() {
-  // Victory bonus — guarded by scoredLevels sentinel "victory"
   if (!tracker.scoredLevels.has("victory")) {
     addScore(GAME_CONFIG.scoring.victoryBonus, "bonus", {
       x: GAME_CONFIG.canvas.width / 2,
@@ -1938,7 +2014,6 @@ function triggerVictory() {
   }
 
   const result = submitRunToHighScores();
-
   if (dom.victoryScore) dom.victoryScore.textContent = String(tracker.score);
   if (dom.victoryTime) dom.victoryTime.textContent = tracker.elapsedSeconds.toFixed(1) + "s";
   if (dom.victoryHealth) dom.victoryHealth.textContent = String(Math.round(tracker.health));
@@ -1946,7 +2021,6 @@ function triggerVictory() {
   if (dom.victoryNewRecord) {
     dom.victoryNewRecord.classList.toggle("is-hidden", !result.isNewRecord);
   }
-
   refreshMenuHighscore();
   GameState.enter(GameStateEnum.VICTORY);
   showScreen("victory", false);
@@ -1954,9 +2028,6 @@ function triggerVictory() {
   playVictorySound();
 }
 
-/**
- * Phase 7: persist this run to localStorage, return the result.
- */
 function submitRunToHighScores() {
   const result = HighScoreStorage.submit({
     score: tracker.score,
@@ -1986,7 +2057,6 @@ function renderHud() {
     dom.hudScoreItem.classList.toggle("is-popping", tracker.scorePopTimer > 0);
   }
 
-  // Phase 7: combo
   if (dom.hudCombo) {
     dom.hudCombo.textContent = "×" + tracker.comboMultiplier.toFixed(
       tracker.comboMultiplier % 1 === 0 ? 0 : 1
@@ -1999,19 +2069,13 @@ function renderHud() {
     dom.hudComboItem.classList.toggle("is-maxed", maxed);
   }
 
-  // Timer
-  if (dom.hudTimer) {
-    dom.hudTimer.textContent = tracker.remainingSeconds.toFixed(1) + "s";
-  }
+  if (dom.hudTimer) dom.hudTimer.textContent = tracker.remainingSeconds.toFixed(1) + "s";
   if (dom.hudTimerItem) {
-    const pct = tracker.levelDuration > 0
-      ? tracker.remainingSeconds / tracker.levelDuration
-      : 0;
+    const pct = tracker.levelDuration > 0 ? tracker.remainingSeconds / tracker.levelDuration : 0;
     dom.hudTimerItem.classList.toggle("is-warning", pct <= 0.5 && pct > 0.2);
     dom.hudTimerItem.classList.toggle("is-critical", pct <= 0.2);
   }
 
-  // Health
   if (dom.hudHealth) dom.hudHealth.textContent = String(Math.round(tracker.health));
   if (dom.hudHealthItem) {
     const pct = tracker.maxHealth > 0 ? tracker.health / tracker.maxHealth : 0;
@@ -2019,38 +2083,28 @@ function renderHud() {
     dom.hudHealthItem.classList.toggle("is-low", pct <= 0.3);
   }
 
-  // FPS
   if (dom.hudFps) dom.hudFps.textContent = String(Math.round(tracker.fps));
 
-  // Survival bar
   if (dom.hudSurvivalFill) {
     dom.hudSurvivalFill.style.width = (tracker.survival * 100).toFixed(1) + "%";
     dom.hudSurvivalFill.classList.toggle("is-warning", tracker.survivalTier === "warning");
     dom.hudSurvivalFill.classList.toggle("is-critical",
       tracker.survivalTier === "critical" || tracker.survivalTier === "dead");
   }
-  if (dom.hudSurvivalPct) {
-    dom.hudSurvivalPct.textContent = Math.round(tracker.survival * 100) + "%";
-  }
+  if (dom.hudSurvivalPct) dom.hudSurvivalPct.textContent = Math.round(tracker.survival * 100) + "%";
   if (dom.hudSurvivalStatus) {
     dom.hudSurvivalStatus.textContent = tracker.survivalLabel;
     dom.hudSurvivalStatus.classList.remove("is-safe", "is-warning", "is-critical", "is-dead");
     dom.hudSurvivalStatus.classList.add("is-" + tracker.survivalTier);
   }
 
-  // Shrink bar
-  if (dom.hudShrinkFill) {
-    dom.hudShrinkFill.style.width = (tracker.shrinkProgress * 100).toFixed(1) + "%";
-  }
-  if (dom.hudShrinkPct) {
-    dom.hudShrinkPct.textContent = Math.round(tracker.shrinkProgress * 100) + "%";
-  }
+  if (dom.hudShrinkFill) dom.hudShrinkFill.style.width = (tracker.shrinkProgress * 100).toFixed(1) + "%";
+  if (dom.hudShrinkPct) dom.hudShrinkPct.textContent = Math.round(tracker.shrinkProgress * 100) + "%";
   if (dom.hudArenaSize) {
     dom.hudArenaSize.textContent =
       Math.round(tracker.arenaWidth) + " × " + Math.round(tracker.arenaHeight);
   }
 
-  // Phase 7: streak bar
   if (dom.hudStreak) dom.hudStreak.textContent = String(tracker.streak);
   if (dom.hudStreakFill) {
     const fillPct = tracker.streak <= 0
@@ -2059,9 +2113,8 @@ function renderHud() {
     dom.hudStreakFill.style.width = (fillPct * 100).toFixed(1) + "%";
   }
   if (dom.hudStreakStatus) {
-    if (tracker.streak <= 0) {
-      dom.hudStreakStatus.textContent = "No streak";
-    } else if (tracker.comboMultiplier >= GAME_CONFIG.scoring.comboMaxMultiplier - 0.01) {
+    if (tracker.streak <= 0) dom.hudStreakStatus.textContent = "No streak";
+    else if (tracker.comboMultiplier >= GAME_CONFIG.scoring.comboMaxMultiplier - 0.01) {
       dom.hudStreakStatus.textContent = "MAX COMBO";
     } else {
       dom.hudStreakStatus.textContent = "Streak ×" + tracker.streak;
@@ -2074,16 +2127,15 @@ function renderHud() {
     );
   }
 
-  // Danger banner
   if (dom.dangerBanner) {
     const s = gameState.shrink;
-    const show = GameState.isPlaying() && s.warningActive;
+    const show = GameState.isPlaying() && s.warningActive && !isTutorialLevel(tracker.currentLevel);
     dom.dangerBanner.classList.toggle("is-hidden", !show);
   }
 }
 
 /* ==========================================================================
-   LEADERBOARD RENDER
+   LEADERBOARD
    ========================================================================== */
 
 function renderLeaderboard() {
@@ -2116,13 +2168,9 @@ function renderLeaderboard() {
     date.className = "leaderboard-date";
     try {
       date.textContent = new Date(e.date).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
+        month: "short", day: "numeric", year: "numeric",
       });
-    } catch (_) {
-      date.textContent = "";
-    }
+    } catch (_) { date.textContent = ""; }
     meta.appendChild(lvl);
     meta.appendChild(date);
 
@@ -2355,15 +2403,8 @@ function actionStartGame() {
   playUiClick();
 }
 
-function actionOpenLevels() {
-  buildLevelGrid();
-  showScreen("levels");
-}
-
-function actionOpenLeaderboard() {
-  renderLeaderboard();
-  showScreen("leaderboard");
-}
+function actionOpenLevels() { buildLevelGrid(); showScreen("levels"); }
+function actionOpenLeaderboard() { renderLeaderboard(); showScreen("leaderboard"); }
 
 function actionResume() {
   if (GameState.is(GameStateEnum.PAUSED)) {
@@ -2387,7 +2428,7 @@ function actionNextLevel() {
 function actionMainMenu() {
   GameState.enter(GameStateEnum.MENU);
   showScreen("main", false);
-  updateStatus("Phase 7 • Ready", "is-ready");
+  updateStatus("Phase 8 • Ready", "is-ready");
   playUiClick();
 }
 
@@ -2435,13 +2476,16 @@ function buildLevelGrid() {
   dom.levelGrid.innerHTML = "";
   for (const level of LEVELS) {
     const unlocked = appState.unlockedLevelIds.has(level.id);
+    const isTut = isTutorialLevel(level.id);
     const card = document.createElement("button");
     card.type = "button";
-    card.className = "level-card" + (unlocked ? "" : " is-locked");
+    card.className = "level-card" +
+      (unlocked ? "" : " is-locked") +
+      (isTut ? " is-tutorial" : "");
     card.dataset.level = String(level.id);
     card.disabled = !unlocked;
     card.innerHTML =
-      '<span class="level-num">' + level.id + "</span>" +
+      '<span class="level-num">' + (isTut ? "🎓" : level.id) + "</span>" +
       '<span class="level-name">' + level.name + "</span>" +
       (!unlocked ? '<span class="level-lock">🔒</span>' : "");
     card.addEventListener("click", () => {
@@ -2659,10 +2703,7 @@ function setupMenuEvents() {
   });
 
   if (dom.pauseBtn) dom.pauseBtn.addEventListener("click", actionPause);
-
-  if (dom.clearHighscoresBtn) {
-    dom.clearHighscoresBtn.addEventListener("click", actionClearHighscores);
-  }
+  if (dom.clearHighscoresBtn) dom.clearHighscoresBtn.addEventListener("click", actionClearHighscores);
 
   if (dom.speedSlider) {
     const apply = (v) => {
@@ -2676,7 +2717,10 @@ function setupMenuEvents() {
     const apply = (v) => {
       appState.shrinkSpeed = Math.max(GAME_CONFIG.shrink.min, Math.min(GAME_CONFIG.shrink.max, Number(v)));
       syncShrinkUi();
-      if (gameState.shrink) gameState.shrink.baseRate = appState.shrinkSpeed;
+      // Tutorial overrides slider with its own slow base
+      if (!isTutorialLevel(tracker.currentLevel) && gameState.shrink) {
+        gameState.shrink.baseRate = appState.shrinkSpeed;
+      }
     };
     dom.shrinkSlider.addEventListener("input", (e) => apply(e.target.value));
     dom.shrinkSlider.addEventListener("change", (e) => { apply(e.target.value); playUiClick(); });
@@ -2776,6 +2820,13 @@ function cacheDom() {
   dom.damageFlash = document.getElementById("damageFlash");
   dom.dangerBanner = document.getElementById("dangerBanner");
 
+  // Phase 8
+  dom.tutorialBanner = document.getElementById("tutorialBanner");
+  dom.tutorialTitle = document.getElementById("tutorialTitle");
+  dom.tutorialHint = document.getElementById("tutorialHint");
+  dom.tutorialCongrats = document.getElementById("tutorialCongrats");
+  dom.levelCompleteTitle = document.getElementById("levelCompleteTitle");
+
   dom.menuHighscoreValue = document.getElementById("menuHighscoreValue");
   dom.levelGrid = document.getElementById("levelGrid");
   dom.leaderboardList = document.getElementById("leaderboardList");
@@ -2819,10 +2870,6 @@ function cacheDom() {
   }
 }
 
-/**
- * Phase 7: inject the score-popup layer into canvas-frame. Done dynamically
- * so existing HTML stays backward-compatible.
- */
 function ensurePopupLayer() {
   const frame = document.querySelector(".canvas-frame");
   if (!frame) return null;
@@ -2865,7 +2912,7 @@ function initGame() {
     if (dom.screens.main) dom.screens.main.classList.add("is-active");
 
     GameState.current = GameStateEnum.MENU;
-    updateStatus("Phase 7 • Ready", "is-ready");
+    updateStatus("Phase 8 • Ready", "is-ready");
     startGameLoop();
   } catch (error) {
     gameState.isRunning = false;

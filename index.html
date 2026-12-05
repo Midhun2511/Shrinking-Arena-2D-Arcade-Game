@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 6</title>
+  <title>Shrinking Arena — Phase 8</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -36,6 +36,11 @@
               <p class="menu-tagline">Survive the Collapse</p>
             </div>
 
+            <div class="menu-highscore" id="menuHighscore">
+              <span class="menu-highscore-label">BEST SCORE</span>
+              <span class="menu-highscore-value" id="menuHighscoreValue">0</span>
+            </div>
+
             <nav class="menu-nav" aria-label="Main menu">
               <button class="menu-btn menu-btn--primary" data-action="start" data-nav>
                 <span class="menu-btn-icon">▶</span>
@@ -44,6 +49,10 @@
               <button class="menu-btn" data-action="levels" data-nav>
                 <span class="menu-btn-icon">◈</span>
                 <span class="menu-btn-label">Level Selection</span>
+              </button>
+              <button class="menu-btn" data-action="leaderboard" data-nav>
+                <span class="menu-btn-icon">★</span>
+                <span class="menu-btn-label">High Scores</span>
               </button>
               <button class="menu-btn" data-action="instructions" data-nav>
                 <span class="menu-btn-icon">?</span>
@@ -61,7 +70,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v6.0</span>
+              <span class="menu-version">v8.0</span>
             </div>
           </div>
         </div>
@@ -73,6 +82,25 @@
             <p class="screen-subtitle">Choose your arena challenge</p>
             <div id="levelGrid" class="level-grid"></div>
             <div class="screen-actions">
+              <button class="menu-btn menu-btn--back" data-action="back" data-nav>
+                <span class="menu-btn-icon">←</span>
+                <span class="menu-btn-label">Back</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ HIGH SCORES ============ -->
+        <div id="screen-leaderboard" class="menu-screen" data-screen="leaderboard">
+          <div class="menu-panel menu-panel--wide">
+            <h2 class="screen-title">High Scores</h2>
+            <p class="screen-subtitle">Top 5 runs — saved locally</p>
+            <div id="leaderboardList" class="leaderboard-list"></div>
+            <div class="screen-actions">
+              <button id="clearHighscoresBtn" class="menu-btn menu-btn--back" data-nav>
+                <span class="menu-btn-icon">✕</span>
+                <span class="menu-btn-label">Clear Scores</span>
+              </button>
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
                 <span class="menu-btn-icon">←</span>
                 <span class="menu-btn-label">Back</span>
@@ -108,10 +136,10 @@
               </div>
             </div>
             <div class="info-tip">
-              <strong>Goal:</strong> Survive the full countdown before the arena collapses completely. Survive each level's time limit to advance. The red danger zone is deadly, orange hazards damage you, and grey obstacles block your path.
+              <strong>Scoring:</strong> Earn +10/s while surviving. Collect <strong>gold orbs</strong> for +50 base, which multiplies your combo (up to ×5). Chain pickups within 2.5s to build a streak. Clear a level for a flat 250 bonus plus health &amp; time rewards.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Warning:</strong> Watch the survival bar — once the arena is fully collapsed you have only seconds left. Complete the level before the timer expires!
+              <strong>Warning:</strong> Taking damage breaks your combo. Grab orbs in quick succession — the combo meter decays fast!
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -259,11 +287,21 @@
           </div>
         </div>
 
-        <!-- ============ LEVEL COMPLETE (Phase 6) ============ -->
+        <!-- ============ LEVEL COMPLETE ============ -->
         <div id="screen-levelcomplete" class="menu-screen" data-screen="levelcomplete">
           <div class="menu-panel menu-panel--success">
-            <h2 class="screen-title screen-title--success">Level Complete</h2>
+            <h2 class="screen-title screen-title--success" id="levelCompleteTitle">Level Complete</h2>
             <p class="gameover-reason" id="levelCompleteSubtitle">You survived the collapse!</p>
+
+            <!-- Phase 8: first-time tutorial congratulate banner -->
+            <div id="tutorialCongrats" class="tutorial-congrats is-hidden">
+              <span class="tutorial-congrats-icon">🎓</span>
+              <div>
+                <strong>You learned the basics!</strong>
+                <p>The arena shrinks — stay inside the blue safe zone and collect gold orbs.</p>
+              </div>
+            </div>
+
             <div class="gameover-stats">
               <div class="stat-block stat-block--success">
                 <span class="stat-label">SCORE</span>
@@ -278,9 +316,11 @@
                 <span class="stat-value" id="levelCompleteHealth">100</span>
               </div>
             </div>
-            <div class="bonus-row" id="bonusRow">
-              <span class="bonus-label">Survival Bonus</span>
-              <span class="bonus-value" id="bonusValue">+0</span>
+            <div class="bonus-breakdown" id="levelCompleteBreakdown">
+              <div class="bonus-line"><span>Level Clear</span><span id="breakClear">+0</span></div>
+              <div class="bonus-line"><span>Health Bonus</span><span id="breakHealth">+0</span></div>
+              <div class="bonus-line"><span>Time Bonus</span><span id="breakTime">+0</span></div>
+              <div class="bonus-line bonus-line--total"><span>Total</span><span id="bonusValue">+0</span></div>
             </div>
             <nav class="menu-nav" aria-label="Level complete menu">
               <button class="menu-btn menu-btn--primary" data-action="nextlevel" data-nav>
@@ -306,7 +346,7 @@
             <p class="gameover-reason" id="gameoverReason">You were caught in the danger zone.</p>
             <div class="gameover-stats">
               <div class="stat-block">
-                <span class="stat-label">SCORE</span>
+                <span class="stat-label">FINAL SCORE</span>
                 <span class="stat-value" id="gameoverScore">0</span>
               </div>
               <div class="stat-block">
@@ -317,6 +357,10 @@
                 <span class="stat-label">LEVEL</span>
                 <span class="stat-value" id="gameoverLevel">1</span>
               </div>
+            </div>
+            <div class="new-record-banner is-hidden" id="gameoverNewRecord">
+              <span class="new-record-icon">★</span>
+              <span>NEW HIGH SCORE!</span>
             </div>
             <nav class="menu-nav" aria-label="Game over menu">
               <button class="menu-btn menu-btn--primary" data-action="restart" data-nav>
@@ -331,7 +375,7 @@
           </div>
         </div>
 
-        <!-- ============ VICTORY (Phase 6) ============ -->
+        <!-- ============ VICTORY ============ -->
         <div id="screen-victory" class="menu-screen" data-screen="victory">
           <div class="menu-panel menu-panel--victory">
             <h2 class="screen-title screen-title--victory">Victory</h2>
@@ -354,6 +398,10 @@
                 <span class="stat-value" id="victoryLevels">6/6</span>
               </div>
             </div>
+            <div class="new-record-banner is-hidden" id="victoryNewRecord">
+              <span class="new-record-icon">★</span>
+              <span>NEW HIGH SCORE!</span>
+            </div>
             <nav class="menu-nav" aria-label="Victory menu">
               <button class="menu-btn menu-btn--primary" data-action="restart" data-nav>
                 <span class="menu-btn-icon">↻</span>
@@ -370,10 +418,9 @@
       <!-- ==================== /MENU OVERLAY ==================== -->
 
       <!-- ============================================================= -->
-      <!-- PHASE 6: HUD — fully centralized game-state readouts          -->
+      <!-- HUD                                                          -->
       <!-- ============================================================= -->
       <div id="gameHud" class="game-hud is-hidden">
-        <!-- Row 1: primary stats -->
         <div class="hud-row">
           <div class="hud-item hud-item--level" id="hudLevelItem">
             <span class="hud-label">LEVEL</span>
@@ -383,6 +430,11 @@
           <div class="hud-item hud-item--score" id="hudScoreItem">
             <span class="hud-label">SCORE</span>
             <span id="hudScore" class="hud-value">0</span>
+          </div>
+
+          <div class="hud-item hud-item--combo" id="hudComboItem">
+            <span class="hud-label">COMBO</span>
+            <span id="hudCombo" class="hud-value">×1</span>
           </div>
 
           <div class="hud-item hud-item--timer" id="hudTimerItem">
@@ -403,7 +455,6 @@
           <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
         </div>
 
-        <!-- Row 2: survival + shrink progress -->
         <div class="hud-row hud-row--bars">
           <div class="hud-bar-block">
             <div class="hud-bar-head">
@@ -426,6 +477,26 @@
             </div>
             <span id="hudArenaSize" class="hud-survival-status">680 × 440</span>
           </div>
+
+          <div class="hud-bar-block hud-bar-block--streak">
+            <div class="hud-bar-head">
+              <span class="hud-bar-label">STREAK</span>
+              <span id="hudStreak" class="hud-bar-value">0</span>
+            </div>
+            <div class="hud-bar hud-bar--streak">
+              <div id="hudStreakFill" class="hud-bar-fill hud-bar-fill--streak"></div>
+            </div>
+            <span id="hudStreakStatus" class="hud-survival-status">No streak</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- Phase 8: In-canvas tutorial banner -->
+      <div id="tutorialBanner" class="tutorial-banner is-hidden" aria-live="polite">
+        <div class="tutorial-icon">🎓</div>
+        <div class="tutorial-text">
+          <strong id="tutorialTitle">Welcome to Training!</strong>
+          <p id="tutorialHint">Move with W A S D or arrow keys.</p>
         </div>
       </div>
 
