@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 9</title>
+  <title>Shrinking Arena — Phase 10</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -15,32 +15,26 @@
     </header>
 
     <section class="canvas-frame" aria-label="Game Viewport">
-      <canvas
-        id="gameCanvas"
-        width="900"
-        height="600"
-        aria-label="Shrinking Arena 2D game canvas"
-      >
-        Your browser does not support HTML5 Canvas. Please open this game in Google Chrome or Microsoft Edge.
+      <canvas id="gameCanvas" width="900" height="600"
+        aria-label="Shrinking Arena 2D game canvas">
+        Your browser does not support HTML5 Canvas.
       </canvas>
 
-      <!-- ==================== MENU OVERLAY ==================== -->
+      <!-- MENU OVERLAY -->
       <div id="menuOverlay" class="menu-overlay">
         <canvas id="menuBgCanvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
 
-        <!-- ============ MAIN MENU ============ -->
+        <!-- MAIN MENU -->
         <div id="screen-main" class="menu-screen is-active" data-screen="main">
           <div class="menu-panel">
             <div class="menu-logo-wrap">
               <h2 class="menu-logo">SHRINKING<span class="menu-logo-accent">ARENA</span></h2>
               <p class="menu-tagline">Survive the Collapse</p>
             </div>
-
             <div class="menu-highscore" id="menuHighscore">
               <span class="menu-highscore-label">BEST SCORE</span>
               <span class="menu-highscore-value" id="menuHighscoreValue">0</span>
             </div>
-
             <nav class="menu-nav" aria-label="Main menu">
               <button class="menu-btn menu-btn--primary" data-action="start" data-nav>
                 <span class="menu-btn-icon">▶</span>
@@ -63,19 +57,18 @@
                 <span class="menu-btn-label">Settings</span>
               </button>
             </nav>
-
             <div class="menu-footer-row">
-              <button id="soundToggleMain" class="sound-toggle" data-action="sound" aria-pressed="true" aria-label="Toggle sound">
+              <button id="soundToggleMain" class="sound-toggle" data-action="sound" aria-pressed="true">
                 <span class="sound-icon sound-icon--on">🔊</span>
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v9.0</span>
+              <span class="menu-version">v10.0</span>
             </div>
           </div>
         </div>
 
-        <!-- ============ LEVEL SELECTION ============ -->
+        <!-- LEVELS -->
         <div id="screen-levels" class="menu-screen" data-screen="levels">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">Level Selection</h2>
@@ -90,7 +83,7 @@
           </div>
         </div>
 
-        <!-- ============ HIGH SCORES ============ -->
+        <!-- LEADERBOARD -->
         <div id="screen-leaderboard" class="menu-screen" data-screen="leaderboard">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">High Scores</h2>
@@ -109,7 +102,7 @@
           </div>
         </div>
 
-        <!-- ============ INSTRUCTIONS ============ -->
+        <!-- INSTRUCTIONS -->
         <div id="screen-instructions" class="menu-screen" data-screen="instructions">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">Instructions</h2>
@@ -139,6 +132,9 @@
               <strong>Scoring:</strong> Earn +10/s while surviving. Collect <strong>gold orbs</strong> for +50 base, multiplied by your combo (up to ×5). Chain pickups within 2.5s to build a streak. Clear a level for a flat 250 bonus plus health &amp; time rewards.
             </div>
             <div class="info-tip info-tip--warning">
+              <strong>Hazard Zone (Level 3):</strong> Spikes deal instant damage on contact. Red laser beams sweep across the arena — time your dodge! Dark orange floor patches burn you and slow your movement. Green safe pads are your only refuge. Stay mobile!
+            </div>
+            <div class="info-tip info-tip--warning">
               <strong>Shifting Walls (Level 2):</strong> Grey walls slide back and forth. Watch their pattern — if a wall catches you against an edge, you'll be crushed. Thread the narrow gaps!
             </div>
             <div class="screen-actions">
@@ -150,7 +146,7 @@
           </div>
         </div>
 
-        <!-- ============ SETTINGS ============ -->
+        <!-- SETTINGS -->
         <div id="screen-settings" class="menu-screen" data-screen="settings">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">Settings</h2>
@@ -182,29 +178,17 @@
                   <span class="toggle-knob"></span>
                 </button>
               </div>
-
               <div class="setting-row setting-row--column">
                 <div class="setting-label setting-label--full">
                   <span class="setting-name">Movement Speed</span>
                   <span id="speedValueLabel" class="setting-desc">230 px/s</span>
                 </div>
-                <input
-                  id="speedSlider"
-                  class="speed-slider"
-                  type="range"
-                  min="120"
-                  max="380"
-                  step="10"
-                  value="230"
-                  aria-label="Player movement speed"
-                />
+                <input id="speedSlider" class="speed-slider" type="range" min="120" max="380" step="10" value="230"
+                  aria-label="Player movement speed" />
                 <div class="speed-marks">
-                  <span>Slow</span>
-                  <span>Normal</span>
-                  <span>Fast</span>
+                  <span>Slow</span><span>Normal</span><span>Fast</span>
                 </div>
               </div>
-
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Player Animation</span>
@@ -214,29 +198,17 @@
                   <span class="toggle-knob"></span>
                 </button>
               </div>
-
               <div class="setting-row setting-row--column">
                 <div class="setting-label setting-label--full">
                   <span class="setting-name">Arena Shrink Speed</span>
                   <span id="shrinkValueLabel" class="setting-desc">8 px/s per side</span>
                 </div>
-                <input
-                  id="shrinkSlider"
-                  class="speed-slider shrink-slider"
-                  type="range"
-                  min="2"
-                  max="24"
-                  step="1"
-                  value="8"
-                  aria-label="Arena shrink speed"
-                />
+                <input id="shrinkSlider" class="speed-slider shrink-slider" type="range" min="2" max="24" step="1" value="8"
+                  aria-label="Arena shrink speed" />
                 <div class="speed-marks">
-                  <span>Gentle</span>
-                  <span>Normal</span>
-                  <span>Brutal</span>
+                  <span>Gentle</span><span>Normal</span><span>Brutal</span>
                 </div>
               </div>
-
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Shrink Warnings</span>
@@ -246,7 +218,6 @@
                   <span class="toggle-knob"></span>
                 </button>
               </div>
-
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Collision Debug</span>
@@ -266,7 +237,7 @@
           </div>
         </div>
 
-        <!-- ============ PAUSE MENU ============ -->
+        <!-- PAUSE -->
         <div id="screen-pause" class="menu-screen" data-screen="pause">
           <div class="menu-panel">
             <h2 class="screen-title">Paused</h2>
@@ -287,12 +258,11 @@
           </div>
         </div>
 
-        <!-- ============ LEVEL COMPLETE ============ -->
+        <!-- LEVEL COMPLETE -->
         <div id="screen-levelcomplete" class="menu-screen" data-screen="levelcomplete">
           <div class="menu-panel menu-panel--success">
             <h2 class="screen-title screen-title--success" id="levelCompleteTitle">Level Complete</h2>
             <p class="gameover-reason" id="levelCompleteSubtitle">You survived the collapse!</p>
-
             <div id="tutorialCongrats" class="tutorial-congrats is-hidden">
               <span class="tutorial-congrats-icon">🎓</span>
               <div>
@@ -300,7 +270,6 @@
                 <p>The arena shrinks — stay inside the blue safe zone and collect gold orbs.</p>
               </div>
             </div>
-
             <div class="gameover-stats">
               <div class="stat-block stat-block--success">
                 <span class="stat-label">SCORE</span>
@@ -338,7 +307,7 @@
           </div>
         </div>
 
-        <!-- ============ GAME OVER ============ -->
+        <!-- GAME OVER -->
         <div id="screen-gameover" class="menu-screen" data-screen="gameover">
           <div class="menu-panel menu-panel--gameover">
             <h2 class="screen-title screen-title--danger">Game Over</h2>
@@ -374,7 +343,7 @@
           </div>
         </div>
 
-        <!-- ============ VICTORY ============ -->
+        <!-- VICTORY -->
         <div id="screen-victory" class="menu-screen" data-screen="victory">
           <div class="menu-panel menu-panel--victory">
             <h2 class="screen-title screen-title--victory">Victory</h2>
@@ -414,43 +383,35 @@
           </div>
         </div>
       </div>
-      <!-- ==================== /MENU OVERLAY ==================== -->
+      <!-- /MENU OVERLAY -->
 
-      <!-- ============================================================= -->
-      <!-- HUD                                                          -->
-      <!-- ============================================================= -->
+      <!-- HUD -->
       <div id="gameHud" class="game-hud is-hidden">
         <div class="hud-row">
           <div class="hud-item hud-item--level" id="hudLevelItem">
             <span class="hud-label">LEVEL</span>
             <span id="hudLevel" class="hud-value">1</span>
           </div>
-
           <div class="hud-item hud-item--score" id="hudScoreItem">
             <span class="hud-label">SCORE</span>
             <span id="hudScore" class="hud-value">0</span>
           </div>
-
           <div class="hud-item hud-item--combo" id="hudComboItem">
             <span class="hud-label">COMBO</span>
             <span id="hudCombo" class="hud-value">×1</span>
           </div>
-
           <div class="hud-item hud-item--timer" id="hudTimerItem">
             <span class="hud-label">TIME LEFT</span>
             <span id="hudTimer" class="hud-value">0.0s</span>
           </div>
-
           <div class="hud-item hud-item--health" id="hudHealthItem">
             <span class="hud-label">HEALTH</span>
             <span id="hudHealth" class="hud-value">100</span>
           </div>
-
           <div class="hud-item hud-item--fps" id="hudFpsItem">
             <span class="hud-label">FPS</span>
             <span id="hudFps" class="hud-value">60</span>
           </div>
-
           <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
         </div>
 
@@ -465,7 +426,6 @@
             </div>
             <span id="hudSurvivalStatus" class="hud-survival-status">Standby</span>
           </div>
-
           <div class="hud-bar-block">
             <div class="hud-bar-head">
               <span class="hud-bar-label">ARENA COLLAPSE</span>
@@ -476,7 +436,6 @@
             </div>
             <span id="hudArenaSize" class="hud-survival-status">680 × 440</span>
           </div>
-
           <div class="hud-bar-block hud-bar-block--streak">
             <div class="hud-bar-head">
               <span class="hud-bar-label">STREAK</span>
@@ -490,7 +449,7 @@
         </div>
       </div>
 
-      <!-- Phase 8: In-canvas tutorial banner (also used for L2 callouts) -->
+      <!-- TUTORIAL / L2 / L3 BANNER -->
       <div id="tutorialBanner" class="tutorial-banner is-hidden" aria-live="polite">
         <div class="tutorial-icon" id="tutorialIcon">🎓</div>
         <div class="tutorial-text">
@@ -499,10 +458,10 @@
         </div>
       </div>
 
-      <!-- Phase 5 damage flash overlay preserved -->
+      <!-- DAMAGE FLASH -->
       <div id="damageFlash" class="damage-flash"></div>
 
-      <!-- Phase 4 danger banner preserved -->
+      <!-- DANGER BANNER -->
       <div id="dangerBanner" class="danger-banner is-hidden" aria-live="polite">
         <span class="danger-banner-icon">⚠</span>
         <span class="danger-banner-text">DANGER — ARENA SPEEDING UP</span>
