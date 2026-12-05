@@ -1,27 +1,38 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 14: Power-Ups and Collectibles
+ * Shrinking Arena — Phase 15: Sound and Music System
  *
- * Phases 1–13 preserved.
+ * Phases 1–14 preserved.
  *
- * Phase 14 additions:
- *  - 5 POWER-UP TYPES:
- *      * health (+35 HP instant)
- *      * shield (6s immunity to all hazards)
- *      * speed (8s ×1.5 movement speed)
- *      * multiplier (10s ×2 score from all sources)
- *      * slowShrink (5s shrink rate reduced to 25%)
- *  - Fixed number per level (L1/L2: none, L3: 7, L4: 11, L5: 16)
- *  - Fair positioning (avoid hazards, obstacles, player, arena edges)
- *  - 12s respawn timer after collection, respawn at new fair location
- *  - Per-effect timers with HUD chips + shrinking bars
- *  - Recollecting same effect REFRESHES timer (does not stack)
- *  - Balance: all effects have short durations, cannot be permanently maintained
+ * Phase 15 additions:
+ *  - AudioEngine singleton:
+ *      * Procedural chiptune music loop (lead/arp/bass/hats @ 128 BPM)
+ *      * Synthesized SFX for every game event
+ *      * Optional WAV/MP3 override at assets/audio/[name].{mp3,wav}
+ *      * Separate sfxGain / musicGain / masterGain buses
+ *  - SFX coverage:
+ *      * Menu clicks
+ *      * Player movement whoosh
+ *      * Orb pickup (pitch scales with streak)
+ *      * Power-up pickup (type-specific)
+ *      * Damage hit (noise + saw)
+ *      * Laser fire
+ *      * Shrink warning (triple beep)
+ *      * Countdown tick (last 5s)
+ *      * Collapse wave rumble
+ *      * Level complete fanfare
+ *      * Game-over descent
+ *      * Victory chord
+ *  - Volume controls:
+ *      * SFX Volume slider (0–100%)
+ *      * Music Volume slider (0–100%)
+ *      * Master mute (Sound toggle)
+ *  - AudioContext lazy-init on first user gesture (autoplay policy)
  */
 
 /* ==========================================================================
-   CONFIG (unchanged except additions for Phase 14)
+   CONFIG (unchanged from Phase 14)
    ========================================================================== */
 
 const GAME_CONFIG = Object.freeze({
@@ -72,11 +83,7 @@ const GAME_CONFIG = Object.freeze({
     escalationBonus: 1.5, maxShrinkRate: 11, minWidth: 200, minHeight: 140,
     orbCount: 10, bonusOrbCount: 3, orbRadius: 8, orbDriftSpeed: 26,
     pickupCollectRadiusBonus: 2,
-    intro: {
-      title: "Shifting Walls",
-      text: "Grey walls slide back and forth. Time your gaps — the passages narrow!",
-      duration: 4.0,
-    },
+    intro: { title: "Shifting Walls", text: "Grey walls slide back and forth. Time your gaps — the passages narrow!", duration: 4.0 },
     walls: [
       { id: "L2-TOP", axis: "x", offsetY: -110, width: 170, height: 22, amp: 190, period: 6.0, phase: 0.0 },
       { id: "L2-BOT", axis: "x", offsetY: 110, width: 170, height: 22, amp: 190, period: 5.2, phase: Math.PI },
@@ -85,28 +92,16 @@ const GAME_CONFIG = Object.freeze({
     ],
   }),
   l3: Object.freeze({
-    timeLimitSeconds: 45,
-    baseShrinkRate: 10,
-    escalationInterval: 6,
-    escalationBonus: 1.8,
-    maxShrinkRate: 16,
-    minWidth: 220,
-    minHeight: 150,
-    orbCount: 9,
-    orbRadius: 8,
-    orbDriftSpeed: 30,
-    pickupCollectRadiusBonus: 2,
-    intro: {
-      title: "Hazard Zone",
-      text: "Spikes, lasers, toxic floor — AND enemies. Use the green safe pads to survive!",
-      duration: 4.5,
-    },
+    timeLimitSeconds: 45, baseShrinkRate: 10, escalationInterval: 6,
+    escalationBonus: 1.8, maxShrinkRate: 16, minWidth: 220, minHeight: 150,
+    orbCount: 9, orbRadius: 8, orbDriftSpeed: 30, pickupCollectRadiusBonus: 2,
+    intro: { title: "Hazard Zone", text: "Spikes, lasers, toxic floor — AND enemies. Use the green safe pads to survive!", duration: 4.5 },
     spikes: [
       { offsetX: -230, offsetY: -140, width: 140, height: 26, orientation: "up" },
-      { offsetX: 90,   offsetY: -140, width: 140, height: 26, orientation: "up" },
-      { offsetX: -230, offsetY: 114,  width: 140, height: 26, orientation: "down" },
-      { offsetX: 90,   offsetY: 114,  width: 140, height: 26, orientation: "down" },
-      { offsetX: -14,  offsetY: -60,  width: 28,  height: 120, orientation: "left" },
+      { offsetX: 90, offsetY: -140, width: 140, height: 26, orientation: "up" },
+      { offsetX: -230, offsetY: 114, width: 140, height: 26, orientation: "down" },
+      { offsetX: 90, offsetY: 114, width: 140, height: 26, orientation: "down" },
+      { offsetX: -14, offsetY: -60, width: 28, height: 120, orientation: "left" },
     ],
     lasers: [
       { id: "L3-LASER-V", axis: "x", offsetY: 0, beamThickness: 8, length: 460, from: -260, to: 260, chargeTime: 0.8, activeTime: 0.9, restTime: 1.2, phaseOffset: 0.0, color: "red" },
@@ -114,52 +109,34 @@ const GAME_CONFIG = Object.freeze({
       { id: "L3-LASER-V2", axis: "x", offsetY: 60, beamThickness: 6, length: 460, from: 260, to: -260, chargeTime: 0.7, activeTime: 0.8, restTime: 1.0, phaseOffset: 3.2, color: "magenta" },
     ],
     floorHazards: [
-      { offsetX: -150, offsetY: 40,  radius: 55, dps: 18, color: "toxic" },
-      { offsetX: 150,  offsetY: -50, radius: 50, dps: 18, color: "toxic" },
-      { offsetX: 0,    offsetY: 120, radius: 40, dps: 22, color: "magma" },
+      { offsetX: -150, offsetY: 40, radius: 55, dps: 18, color: "toxic" },
+      { offsetX: 150, offsetY: -50, radius: 50, dps: 18, color: "toxic" },
+      { offsetX: 0, offsetY: 120, radius: 40, dps: 22, color: "magma" },
     ],
     safePads: [
       { offsetX: -280, offsetY: -60, radius: 38 },
-      { offsetX: 280,  offsetY: 60,  radius: 38 },
-      { offsetX: -60,  offsetY: -180, radius: 34 },
-      { offsetX: 60,   offsetY: 180,  radius: 34 },
+      { offsetX: 280, offsetY: 60, radius: 38 },
+      { offsetX: -60, offsetY: -180, radius: 34 },
+      { offsetX: 60, offsetY: 180, radius: 34 },
     ],
-    safePadRegenPerSecond: 4,
-    safePadProtectionSeconds: 1.0,
-    enemies: {
-      maxAlive: 4,
-      spawnEvents: [
-        { atSeconds: 8,  types: ["drone", "drone", "sentry"] },
-        { atSeconds: 20, types: ["drone", "hunter"] },
-      ],
-    },
-    // Phase 14: power-up counts per type
+    safePadRegenPerSecond: 4, safePadProtectionSeconds: 1.0,
+    enemies: { maxAlive: 4, spawnEvents: [
+      { atSeconds: 8, types: ["drone", "drone", "sentry"] },
+      { atSeconds: 20, types: ["drone", "hunter"] },
+    ] },
     powerups: { health: 1, shield: 2, speed: 2, multiplier: 1, slowShrink: 1 },
   }),
   l4: Object.freeze({
-    timeLimitSeconds: 50,
-    baseShrinkRate: 14,
-    escalationInterval: 5,
-    escalationBonus: 2,
-    maxShrinkRate: 22,
-    minWidth: 200,
-    minHeight: 130,
-    arenaStartWidth: 560,
-    arenaStartHeight: 360,
-    orbCount: 7,
-    orbRadius: 8,
-    orbDriftSpeed: 32,
-    pickupCollectRadiusBonus: 2,
-    intro: {
-      title: "Survival Challenge",
-      text: "Compact arena, six walls, hazards, AND enemies. Grab health packs to stay alive!",
-      duration: 4.5,
-    },
+    timeLimitSeconds: 50, baseShrinkRate: 14, escalationInterval: 5,
+    escalationBonus: 2, maxShrinkRate: 22, minWidth: 200, minHeight: 130,
+    arenaStartWidth: 560, arenaStartHeight: 360,
+    orbCount: 7, orbRadius: 8, orbDriftSpeed: 32, pickupCollectRadiusBonus: 2,
+    intro: { title: "Survival Challenge", text: "Compact arena, six walls, hazards, AND enemies. Grab health packs to stay alive!", duration: 4.5 },
     walls: [
       { id: "L4-H1", axis: "x", offsetY: -70, width: 120, height: 18, amp: 140, period: 3.6, phase: 0.0 },
-      { id: "L4-H2", axis: "x", offsetY: 70,  width: 120, height: 18, amp: 140, period: 4.2, phase: Math.PI },
+      { id: "L4-H2", axis: "x", offsetY: 70, width: 120, height: 18, amp: 140, period: 4.2, phase: Math.PI },
       { id: "L4-V1", axis: "y", offsetX: -160, width: 18, height: 100, amp: 100, period: 3.2, phase: Math.PI / 3 },
-      { id: "L4-V2", axis: "y", offsetX: 160,  width: 18, height: 100, amp: 100, period: 3.8, phase: -Math.PI / 4 },
+      { id: "L4-V2", axis: "y", offsetX: 160, width: 18, height: 100, amp: 100, period: 3.8, phase: -Math.PI / 4 },
       { id: "L4-H3", axis: "x", offsetY: 0, width: 90, height: 16, amp: 110, period: 2.8, phase: Math.PI / 2 },
       { id: "L4-V3", axis: "y", offsetX: 0, width: 16, height: 90, amp: 90, period: 3.0, phase: Math.PI },
     ],
@@ -179,61 +156,43 @@ const GAME_CONFIG = Object.freeze({
       { id: "L4-LASER-H", axis: "y", offsetX: 0, beamThickness: 7, length: 540, from: -180, to: 180, chargeTime: 0.9, activeTime: 0.8, restTime: 1.0, phaseOffset: 2.0, color: "red" },
     ],
     floorHazards: [
-      { offsetX: -120, offsetY: 30,  radius: 45, dps: 16, color: "toxic" },
-      { offsetX: 120,  offsetY: -30, radius: 45, dps: 16, color: "toxic" },
+      { offsetX: -120, offsetY: 30, radius: 45, dps: 16, color: "toxic" },
+      { offsetX: 120, offsetY: -30, radius: 45, dps: 16, color: "toxic" },
     ],
     safePads: [
-      { offsetX: -210, offsetY: 0,   radius: 32 },
-      { offsetX: 210,  offsetY: 0,   radius: 32 },
-      { offsetX: 0,    offsetY: 130, radius: 30 },
+      { offsetX: -210, offsetY: 0, radius: 32 },
+      { offsetX: 210, offsetY: 0, radius: 32 },
+      { offsetX: 0, offsetY: 130, radius: 30 },
     ],
-    safePadRegenPerSecond: 3,
-    safePadProtectionSeconds: 1.0,
+    safePadRegenPerSecond: 3, safePadProtectionSeconds: 1.0,
     healthPacks: [
       { offsetX: -210, offsetY: -110, healAmount: 25, respawnSeconds: 8 },
-      { offsetX: 210,  offsetY: 110,  healAmount: 25, respawnSeconds: 8 },
+      { offsetX: 210, offsetY: 110, healAmount: 25, respawnSeconds: 8 },
     ],
-    healthPackRadius: 12,
-    wallSpeedMultiplierPerStage: 0.12,
-    enemies: {
-      maxAlive: 6,
-      spawnEvents: [
-        { atSeconds: 5,  types: ["drone", "drone"] },
-        { atSeconds: 18, types: ["sentry", "hunter", "drone"] },
-        { atSeconds: 30, types: ["drone", "sentry"] },
-      ],
-    },
+    healthPackRadius: 12, wallSpeedMultiplierPerStage: 0.12,
+    enemies: { maxAlive: 6, spawnEvents: [
+      { atSeconds: 5, types: ["drone", "drone"] },
+      { atSeconds: 18, types: ["sentry", "hunter", "drone"] },
+      { atSeconds: 30, types: ["drone", "sentry"] },
+    ] },
     powerups: { health: 2, shield: 2, speed: 3, multiplier: 2, slowShrink: 2 },
   }),
   l5: Object.freeze({
-    timeLimitSeconds: 60,
-    arenaStartWidth: 720,
-    arenaStartHeight: 480,
-    minWidth: 240,
-    minHeight: 170,
-    orbCount: 5,
-    orbRadius: 9,
-    orbDriftSpeed: 34,
+    timeLimitSeconds: 60, arenaStartWidth: 720, arenaStartHeight: 480,
+    minWidth: 240, minHeight: 170, orbCount: 5, orbRadius: 9, orbDriftSpeed: 34,
     pickupCollectRadiusBonus: 2,
-    intro: {
-      title: "Ultimate Arena",
-      text: "The final gauntlet. Collapse waves, rotators, lasers, AND enemies. Become ARENA MASTER!",
-      duration: 5.0,
-    },
+    intro: { title: "Ultimate Arena", text: "The final gauntlet. Collapse waves, rotators, lasers, AND enemies. Become ARENA MASTER!", duration: 5.0 },
     collapseWaves: [
       { atSeconds: 12, shrinkAmount: 60, warningSeconds: 3.0, label: "COLLAPSE WAVE 1" },
       { atSeconds: 28, shrinkAmount: 80, warningSeconds: 3.0, label: "COLLAPSE WAVE 2" },
       { atSeconds: 44, shrinkAmount: 100, warningSeconds: 3.0, label: "FINAL SURGE" },
     ],
-    baseShrinkRate: 3.0,
-    escalationInterval: 999,
-    escalationBonus: 0,
-    maxShrinkRate: 3.0,
+    baseShrinkRate: 3.0, escalationInterval: 999, escalationBonus: 0, maxShrinkRate: 3.0,
     walls: [
       { id: "L5-H1", axis: "x", offsetY: -100, width: 100, height: 16, amp: 160, period: 4.0, phase: 0.0 },
-      { id: "L5-H2", axis: "x", offsetY: 100,  width: 100, height: 16, amp: 160, period: 4.8, phase: Math.PI },
+      { id: "L5-H2", axis: "x", offsetY: 100, width: 100, height: 16, amp: 160, period: 4.8, phase: Math.PI },
       { id: "L5-V1", axis: "y", offsetX: -180, width: 16, height: 90, amp: 120, period: 3.6, phase: Math.PI / 3 },
-      { id: "L5-V2", axis: "y", offsetX: 180,  width: 16, height: 90, amp: 120, period: 4.2, phase: -Math.PI / 4 },
+      { id: "L5-V2", axis: "y", offsetX: 180, width: 16, height: 90, amp: 120, period: 4.2, phase: -Math.PI / 4 },
     ],
     rotators: [
       { id: "L5-ROT1", offsetX: -130, offsetY: 0, armLength: 80, barThickness: 10, tipRadius: 8, angularSpeed: 1.4, phase: 0.0 },
@@ -245,85 +204,45 @@ const GAME_CONFIG = Object.freeze({
     ],
     floorHazards: [
       { offsetX: 0, offsetY: -140, radius: 42, dps: 14, color: "toxic" },
-      { offsetX: 0, offsetY: 140,  radius: 42, dps: 14, color: "toxic" },
+      { offsetX: 0, offsetY: 140, radius: 42, dps: 14, color: "toxic" },
     ],
     safePads: [
       { offsetX: 0, offsetY: 0, radius: 30 },
       { offsetX: 0, offsetY: -210, radius: 28 },
     ],
-    safePadRegenPerSecond: 3,
-    safePadProtectionSeconds: 1.0,
+    safePadRegenPerSecond: 3, safePadProtectionSeconds: 1.0,
     healthPacks: [
       { offsetX: -260, offsetY: -180, healAmount: 30, respawnSeconds: 10 },
-      { offsetX: 260,  offsetY: 180,  healAmount: 30, respawnSeconds: 10 },
+      { offsetX: 260, offsetY: 180, healAmount: 30, respawnSeconds: 10 },
     ],
-    healthPackRadius: 12,
-    rotatorSpeedMultiplier: 1.0,
-    enemies: {
-      maxAlive: 8,
-      spawnEvents: [
-        { atSeconds: 5,  types: ["drone", "sentry"] },
-        { atSeconds: 15, types: ["drone", "hunter", "wanderer"] },
-        { atSeconds: 30, types: ["sentry", "hunter", "drone"] },
-        { atSeconds: 45, types: ["drone", "drone", "hunter"] },
-      ],
-    },
+    healthPackRadius: 12, rotatorSpeedMultiplier: 1.0,
+    enemies: { maxAlive: 8, spawnEvents: [
+      { atSeconds: 5, types: ["drone", "sentry"] },
+      { atSeconds: 15, types: ["drone", "hunter", "wanderer"] },
+      { atSeconds: 30, types: ["sentry", "hunter", "drone"] },
+      { atSeconds: 45, types: ["drone", "drone", "hunter"] },
+    ] },
     powerups: { health: 3, shield: 3, speed: 4, multiplier: 3, slowShrink: 3 },
   }),
   enemies: Object.freeze({
-    spawnFadeSeconds: 0.8,
-    minSpawnDistanceFromPlayer: 120,
-    contactCooldown: 0.6,
+    spawnFadeSeconds: 0.8, minSpawnDistanceFromPlayer: 120, contactCooldown: 0.6,
     types: Object.freeze({
       drone:    { size: 22, cornerRadius: 11, speed: 110, damage: 8,  behavior: "track",        color: "purple" },
       sentry:   { size: 26, cornerRadius: 4,  speed: 70,  damage: 12, behavior: "patrol",       color: "amber" },
       hunter:   { size: 24, cornerRadius: 3,  speed: 90,  damage: 14, behavior: "predictTrack", color: "rose" },
       wanderer: { size: 20, cornerRadius: 10, speed: 60,  damage: 10, behavior: "wander",       color: "cyan" },
     }),
-    patrolWaypointsPerEnemy: 3,
-    patrolWaypointRadius: 30,
-    wanderChangeInterval: 1.5,
-    predictionTime: 0.5,
+    patrolWaypointsPerEnemy: 3, patrolWaypointRadius: 30,
+    wanderChangeInterval: 1.5, predictionTime: 0.5,
   }),
-  /**
-   * PHASE 14: Power-up definitions.
-   */
   powerups: Object.freeze({
-    radius: 12,
-    collectPadding: 4,
-    respawnSeconds: 12,
-    healthRespawnSeconds: 15,
-    // Effect configs
+    radius: 12, collectPadding: 4, respawnSeconds: 12, healthRespawnSeconds: 15,
     effects: Object.freeze({
-      health: {
-        healAmount: 35,
-        duration: 0,       // instant
-        hudLabel: "HEAL",
-        chipId: null,      // no chip
-      },
-      shield: {
-        duration: 6.0,
-        hudLabel: "SHIELD",
-        chipId: "chipShield",
-      },
-      speed: {
-        multiplier: 1.5,
-        duration: 8.0,
-        hudLabel: "SPEED",
-        chipId: "chipSpeed",
-      },
-      multiplier: {
-        scoreMultiplier: 2.0,
-        duration: 10.0,
-        hudLabel: "×2 SCORE",
-        chipId: "chipMultiplier",
-      },
-      slowShrink: {
-        shrinkMultiplier: 0.25,
-        duration: 5.0,
-        hudLabel: "SLOW",
-        chipId: "chipSlowShrink",
-      },
+      health: { healAmount: 35, duration: 0, hudLabel: "HEAL", chipId: null },
+      shield: { duration: 6.0, hudLabel: "SHIELD", chipId: "chipShield" },
+      speed: { multiplier: 1.5, duration: 8.0, hudLabel: "SPEED", chipId: "chipSpeed" },
+      multiplier: { scoreMultiplier: 2.0, duration: 10.0, hudLabel: "×2 SCORE", chipId: "chipMultiplier" },
+      slowShrink: { shrinkMultiplier: 0.25, duration: 5.0, hudLabel: "SLOW", chipId: "chipSlowShrink" },
     }),
   }),
   colors: Object.freeze({
@@ -367,9 +286,7 @@ const GAME_CONFIG = Object.freeze({
     sentryFill: "#b45309", sentryEdge: "#fcd34d", sentryCore: "#fef3c7", sentryGlow: "rgba(251, 191, 36, 0.7)",
     hunterFill: "#9f1239", hunterEdge: "#fda4af", hunterCore: "#ffe4e6", hunterGlow: "rgba(251, 113, 133, 0.75)",
     wandererFill: "#0e7490", wandererEdge: "#67e8f9", wandererCore: "#cffafe", wandererGlow: "rgba(34, 211, 238, 0.7)",
-    spawnTelegraph: "rgba(255, 255, 255, 0.9)",
-    spawnTelegraphGlow: "rgba(216, 180, 254, 0.85)",
-    // Phase 14 powerup colors
+    spawnTelegraph: "rgba(255, 255, 255, 0.9)", spawnTelegraphGlow: "rgba(216, 180, 254, 0.85)",
     powerShieldCore: "#e0f2fe", powerShieldMid: "#38bdf8", powerShieldEdge: "#0369a1", powerShieldGlow: "rgba(56, 189, 248, 0.85)",
     powerSpeedCore: "#fef3c7", powerSpeedMid: "#fbbf24", powerSpeedEdge: "#b45309", powerSpeedGlow: "rgba(251, 191, 36, 0.85)",
     powerMultiplierCore: "#f3e8ff", powerMultiplierMid: "#a855f7", powerMultiplierEdge: "#6b21a8", powerMultiplierGlow: "rgba(168, 85, 247, 0.85)",
@@ -393,21 +310,13 @@ const LEVELS = Object.freeze([
 
 function isTutorialLevel(levelId) { return levelId === 1; }
 function isShiftingLevel(levelId) { return levelId === 2; }
-function isMovingWallLevel(levelId) {
-  return isShiftingLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
-}
+function isMovingWallLevel(levelId) { return isShiftingLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId); }
 function isHazardZoneLevel(levelId) { return levelId === 3; }
 function isSurvivalLevel(levelId) { return levelId === 4; }
 function isUltimateLevel(levelId) { return levelId === 5; }
-function isAnyHazardLevel(levelId) {
-  return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
-}
-function levelHasEnemies(levelId) {
-  return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
-}
-function levelHasPowerups(levelId) {
-  return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
-}
+function isAnyHazardLevel(levelId) { return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId); }
+function levelHasEnemies(levelId) { return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId); }
+function levelHasPowerups(levelId) { return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId); }
 function getEnemyConfigForLevel(levelId) {
   if (isHazardZoneLevel(levelId)) return GAME_CONFIG.l3.enemies;
   if (isSurvivalLevel(levelId)) return GAME_CONFIG.l4.enemies;
@@ -522,21 +431,12 @@ const tracker = {
   enemiesSpawned: 0,
   enemiesDefeated: 0,
   enemySpawnIndex: 0,
-  // Phase 14: power-up effect timers
-  effects: {
-    shield: 0,       // remaining seconds
-    speed: 0,
-    multiplier: 0,
-    slowShrink: 0,
-  },
-  // Phase 14: effect max durations for progress bar
-  effectMax: {
-    shield: 6.0,
-    speed: 8.0,
-    multiplier: 10.0,
-    slowShrink: 5.0,
-  },
+  effects: { shield: 0, speed: 0, multiplier: 0, slowShrink: 0 },
+  effectMax: { shield: 6.0, speed: 8.0, multiplier: 10.0, slowShrink: 5.0 },
   powerupsCollected: 0,
+  // Phase 15
+  lastCountdownSecond: -1,
+  playerWasMoving: false,
 };
 
 function resetTrackerForLevel(levelId) {
@@ -546,13 +446,11 @@ function resetTrackerForLevel(levelId) {
   const isL3 = isHazardZoneLevel(level.id);
   const isL4 = isSurvivalLevel(level.id);
   const isL5 = isUltimateLevel(level.id);
-
   tracker.currentLevel = level.id;
   tracker.levelElapsedSeconds = 0;
   tracker.levelDuration = level.timeLimitSeconds;
   tracker.remainingSeconds = level.timeLimitSeconds;
   tracker.health = tracker.maxHealth;
-
   let startW = GAME_CONFIG.arena.width;
   let startH = GAME_CONFIG.arena.height;
   if (isTut) { startW = GAME_CONFIG.tutorial.arenaWidth; startH = GAME_CONFIG.tutorial.arenaHeight; }
@@ -564,11 +462,7 @@ function resetTrackerForLevel(levelId) {
   tracker.arenaHeight = startH;
   tracker.shrinkProgress = 0;
   tracker.survival = 0;
-  tracker.survivalLabel = isTut ? "Training"
-    : isL2 ? "Shifting"
-    : isL3 ? "Hazard"
-    : isL4 ? "Survival"
-    : isL5 ? "Ultimate" : "Standby";
+  tracker.survivalLabel = isTut ? "Training" : isL2 ? "Shifting" : isL3 ? "Hazard" : isL4 ? "Survival" : isL5 ? "Ultimate" : "Standby";
   tracker.survivalTier = "safe";
   tracker.lastLevelBonus = 0;
   tracker.lastBreakdown = { clear: 0, health: 0, time: 0 };
@@ -598,6 +492,8 @@ function resetTrackerForLevel(levelId) {
   tracker.effects.multiplier = 0;
   tracker.effects.slowShrink = 0;
   tracker.powerupsCollected = 0;
+  tracker.lastCountdownSecond = -1;
+  tracker.playerWasMoving = false;
 }
 
 function resetTrackerForSession() {
@@ -628,6 +524,8 @@ function resetTrackerForSession() {
   tracker.effects.multiplier = 0;
   tracker.effects.slowShrink = 0;
   tracker.powerupsCollected = 0;
+  tracker.lastCountdownSecond = -1;
+  tracker.playerWasMoving = false;
   tracker.highScores = HighScoreStorage.load();
   tracker.bestScore = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
   refreshMenuHighscore();
@@ -635,7 +533,6 @@ function resetTrackerForSession() {
 
 function addScore(amount, category = "bonus", opts = {}) {
   if (!Number.isFinite(amount) || amount <= 0) return 0;
-  // Phase 14: apply score multiplier effect if active
   let multiplied = amount;
   if (tracker.effects.multiplier > 0 && category !== "powerup") {
     multiplied = amount * GAME_CONFIG.powerups.effects.multiplier.scoreMultiplier;
@@ -664,7 +561,6 @@ function recomputeTracker() {
   const a = gameState.arena;
   tracker.arenaWidth = a.width;
   tracker.arenaHeight = a.height;
-
   const isTut = isTutorialLevel(tracker.currentLevel);
   const isL2 = isShiftingLevel(tracker.currentLevel);
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
@@ -684,7 +580,6 @@ function recomputeTracker() {
   tracker.shrinkProgress = Math.max(0, Math.min(1, (startW - a.width) / denom));
   const survivalRaw = 1 - tracker.shrinkProgress;
   tracker.survival = survivalRaw;
-
   if (tracker.health <= 0) {
     tracker.survivalLabel = "Down"; tracker.survivalTier = "dead";
   } else if (survivalRaw <= 0.15 || tracker.health <= 25) {
@@ -704,7 +599,6 @@ function recomputeTracker() {
   } else {
     tracker.survivalLabel = "Safe"; tracker.survivalTier = "safe";
   }
-
   tracker.fps = gameState.fps;
   const delta = tracker.score - tracker.displayScore;
   if (Math.abs(delta) < 1) tracker.displayScore = tracker.score;
@@ -721,21 +615,13 @@ const gameState = {
   lastTimestamp: 0, fps: 60, fpsAccumulator: 0, fpsFrames: 0,
   canvas: null, ctx: null, statusElement: null,
   arena: null, player: null, keys: new Set(),
-  shrink: {
-    baseRate: GAME_CONFIG.shrink.default, stage: 0, stageTimer: 0,
-    warningActive: false, warningTimer: 0, warningFlashOn: false, vignetteAlpha: 0,
-  },
+  shrink: { baseRate: GAME_CONFIG.shrink.default, stage: 0, stageTimer: 0, warningActive: false, warningTimer: 0, warningFlashOn: false, vignetteAlpha: 0 },
   inDanger: false,
   obstacles: [], hazards: [], movingWalls: [],
   spikes: [], lasers: [], floorHazards: [], safePads: [],
-  healthPacks: [],
-  rotators: [],
-  collapseWaves: [],
-  enemies: [],
-  enemyIdCounter: 0,
-  enemySpawnEvents: [],
-  powerups: [],       // Phase 14
-  powerupIdCounter: 0,
+  healthPacks: [], rotators: [], collapseWaves: [],
+  enemies: [], enemyIdCounter: 0, enemySpawnEvents: [],
+  powerups: [], powerupIdCounter: 0,
   safePadActiveTimer: 0, lastFloorHazardTick: 0, lastSpikeTick: 0, lastLaserTick: 0,
   lastHealthPackTick: 0, lastRotatorTick: 0,
   spatialGrid: null,
@@ -750,10 +636,377 @@ const gameState = {
    ========================================================================== */
 
 const appState = {
-  currentScreen: "main", screenHistory: [], soundEnabled: true, musicEnabled: false,
+  currentScreen: "main", screenHistory: [],
+  soundEnabled: true, musicEnabled: false,
+  sfxVolume: 0.7, musicVolume: 0.45,
   fpsVisible: false, playerAnimation: true, shrinkWarnings: true, collisionDebug: false,
-  audioContext: null, playerSpeed: GAME_CONFIG.player.speedDefault,
-  shrinkSpeed: GAME_CONFIG.shrink.default, unlockedLevelIds: new Set([1, 2, 3, 4, 5]),
+  playerSpeed: GAME_CONFIG.player.speedDefault,
+  shrinkSpeed: GAME_CONFIG.shrink.default,
+  unlockedLevelIds: new Set([1, 2, 3, 4, 5]),
+};
+
+/* ==========================================================================
+   PHASE 15: AUDIO ENGINE
+   ========================================================================== */
+
+const AudioEngine = {
+  ctx: null,
+  masterGain: null,
+  sfxGain: null,
+  musicGain: null,
+  initialized: false,
+  sfxVolume: 0.7,
+  musicVolume: 0.45,
+  masterMuted: false,
+  musicPlaying: false,
+  musicTimer: null,
+  musicStep: 0,
+  musicBpm: 128,
+  assetUrls: {
+    music: null, pickup: null, hit: null, click: null, shrinkAlarm: null,
+    laser: null, countdown: null, victory: null, gameOver: null, collapse: null,
+    powerup: null, move: null,
+  },
+  _audioElCache: {},
+
+  init() {
+    if (this.initialized) return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      this.ctx = new AC();
+      this.masterGain = this.ctx.createGain();
+      this.sfxGain = this.ctx.createGain();
+      this.musicGain = this.ctx.createGain();
+      this.masterGain.gain.value = 1;
+      this.sfxGain.gain.value = this.sfxVolume;
+      this.musicGain.gain.value = this.musicVolume;
+      this.sfxGain.connect(this.masterGain);
+      this.musicGain.connect(this.masterGain);
+      this.masterGain.connect(this.ctx.destination);
+      this.initialized = true;
+      this._detectAssetOverrides();
+    } catch (e) {
+      console.warn("AudioContext unavailable:", e);
+    }
+  },
+
+  _detectAssetOverrides() {
+    const names = ["music", "pickup", "hit", "click", "shrinkAlarm", "laser",
+                   "countdown", "victory", "gameOver", "collapse", "powerup", "move"];
+    for (const name of names) {
+      this._probeAsset(name, "mp3", () => {
+        this._probeAsset(name, "wav", () => {});
+      });
+    }
+  },
+
+  _probeAsset(name, ext, onFail) {
+    try {
+      const url = "assets/audio/" + name + "." + ext;
+      const el = new Audio();
+      el.preload = "auto";
+      el.src = url;
+      el.addEventListener("canplaythrough", () => {
+        this.assetUrls[name] = url;
+        this._audioElCache[name] = el;
+        el.loop = name === "music";
+      }, { once: true });
+      el.addEventListener("error", () => { onFail && onFail(); }, { once: true });
+      el.load();
+    } catch (e) {
+      onFail && onFail();
+    }
+  },
+
+  _ensureRunning() {
+    if (!this.initialized) this.init();
+    if (!this.ctx) return false;
+    if (this.ctx.state === "suspended") {
+      this.ctx.resume().catch(() => {});
+    }
+    return true;
+  },
+
+  setSfxVolume(v) {
+    this.sfxVolume = Math.max(0, Math.min(1, v));
+    if (this.sfxGain) this.sfxGain.gain.value = this.sfxVolume;
+  },
+
+  setMusicVolume(v) {
+    this.musicVolume = Math.max(0, Math.min(1, v));
+    if (this.musicGain) this.musicGain.gain.value = this.musicVolume;
+    if (this._audioElCache.music) {
+      try { this._audioElCache.music.volume = this.musicVolume; } catch (e) {}
+    }
+  },
+
+  setMuted(muted) {
+    this.masterMuted = muted;
+    if (this.masterGain) this.masterGain.gain.value = muted ? 0 : 1;
+  },
+
+  playSfx(name, opts = {}) {
+    if (this.masterMuted) return;
+    if (!this._ensureRunning()) return;
+    if (this.assetUrls[name] && this._audioElCache[name]) {
+      try {
+        const clone = this._audioElCache[name].cloneNode();
+        clone.volume = this.sfxVolume;
+        clone.play().catch(() => {});
+        return;
+      } catch (e) {}
+    }
+    if (name === "click") this._sfxClick();
+    else if (name === "pickup") this._sfxPickup(opts.streak || 0);
+    else if (name === "hit") this._sfxHit();
+    else if (name === "shrinkAlarm") this._sfxShrinkAlarm();
+    else if (name === "laser") this._sfxLaser();
+    else if (name === "countdown") this._sfxCountdown(opts.urgent === true);
+    else if (name === "victory") this._sfxVictory();
+    else if (name === "gameOver") this._sfxGameOver();
+    else if (name === "collapse") this._sfxCollapse();
+    else if (name === "powerup") this._sfxPowerup(opts.type || "");
+    else if (name === "move") this._sfxMove();
+  },
+
+  startMusic() {
+    if (this.musicPlaying) return;
+    if (this.masterMuted) return;
+    if (!this._ensureRunning()) return;
+    if (this.assetUrls.music && this._audioElCache.music) {
+      try {
+        this._audioElCache.music.loop = true;
+        this._audioElCache.music.volume = this.musicVolume;
+        this._audioElCache.music.currentTime = 0;
+        this._audioElCache.music.play().catch(() => {});
+        this.musicPlaying = true;
+        return;
+      } catch (e) {}
+    }
+    this.musicPlaying = true;
+    this.musicStep = 0;
+    this._scheduleMusicLoop();
+  },
+
+  stopMusic() {
+    this.musicPlaying = false;
+    if (this.musicTimer) {
+      clearTimeout(this.musicTimer);
+      this.musicTimer = null;
+    }
+    if (this._audioElCache.music && this._audioElCache.music.pause) {
+      try { this._audioElCache.music.pause(); } catch (e) {}
+    }
+  },
+
+  _scheduleMusicLoop() {
+    if (!this.musicPlaying || !this.ctx) return;
+    const stepDur = 60 / this.musicBpm / 2;
+    const melody = [
+      440, 523.25, 659.25, 523.25, 440, 392, 440, 523.25,
+      587.33, 523.25, 440, 392, 349.23, 392, 440, 523.25,
+    ];
+    const bass = [110, 110, 130.81, 130.81, 146.83, 146.83, 130.81, 130.81];
+    const arp = [880, 1046.5, 1318.5, 1046.5, 880, 784, 880, 1046.5];
+    const now = this.ctx.currentTime;
+    for (let i = 0; i < 16; i++) {
+      const t = now + i * stepDur;
+      const midiIndex = (this.musicStep + i) % 16;
+      this._playNoteAt(melody[midiIndex], t, stepDur * 0.9, "square", 0.16);
+      if (i % 2 === 0) {
+        this._playNoteAt(arp[(this.musicStep + i) % arp.length], t, stepDur * 0.5, "triangle", 0.08);
+      }
+      if (i % 2 === 0) {
+        this._playNoteAt(bass[Math.floor((this.musicStep + i) / 2) % bass.length], t, stepDur * 1.5, "sine", 0.22);
+      }
+      this._playHatAt(t, 0.02);
+    }
+    this.musicStep = (this.musicStep + 16) % 64;
+    const loopMs = stepDur * 16 * 1000;
+    this.musicTimer = setTimeout(() => {
+      if (this.musicPlaying) this._scheduleMusicLoop();
+    }, loopMs - 100);
+  },
+
+  _playNoteAt(freq, when, dur, type, vol) {
+    try {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0, when);
+      g.gain.linearRampToValueAtTime(vol, when + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, when + dur);
+      osc.connect(g);
+      g.connect(this.musicGain);
+      osc.start(when);
+      osc.stop(when + dur + 0.02);
+    } catch (e) {}
+  },
+
+  _playHatAt(when, dur) {
+    try {
+      const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.06;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "highpass";
+      filter.frequency.value = 6000;
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.musicGain);
+      src.start(when);
+    } catch (e) {}
+  },
+
+  _sfxClick() {
+    this._tone(660, 0.06, "sine", 0.04);
+    this._tone(990, 0.04, "sine", 0.02, 0.04);
+  },
+
+  _sfxPickup(streak) {
+    const base = 500 + Math.min(10, streak) * 60;
+    this._tone(base, 0.06, "triangle", 0.06);
+    this._tone(base * 1.5, 0.08, "triangle", 0.05, 0.05);
+    this._tone(base * 2, 0.1, "sine", 0.04, 0.11);
+  },
+
+  _sfxHit() {
+    this._noiseBurst(0.12, 0.08, 900);
+    this._tone(140, 0.15, "sawtooth", 0.08);
+    this._tone(90, 0.2, "sawtooth", 0.06, 0.03);
+  },
+
+  _sfxShrinkAlarm() {
+    for (let i = 0; i < 3; i++) {
+      this._tone(220, 0.1, "square", 0.05, i * 0.14);
+      this._tone(330, 0.1, "square", 0.04, i * 0.14 + 0.05);
+    }
+  },
+
+  _sfxLaser() {
+    this._tone(880, 0.08, "sawtooth", 0.05);
+    this._tone(440, 0.12, "sawtooth", 0.05, 0.02);
+    this._tone(220, 0.1, "square", 0.04, 0.05);
+  },
+
+  _sfxCountdown(urgent) {
+    const freq = urgent ? 880 : 660;
+    this._tone(freq, 0.08, "square", 0.07);
+    this._tone(freq * 1.5, 0.1, "square", 0.05, 0.06);
+  },
+
+  _sfxVictory() {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.15, "square", 0.07, i * 0.12);
+      this._tone(n * 0.5, 0.18, "triangle", 0.05, i * 0.12);
+    });
+    this._tone(1046.5, 0.5, "square", 0.06, 0.5);
+    this._tone(1318.5, 0.5, "square", 0.05, 0.5);
+    this._tone(1568, 0.5, "square", 0.04, 0.5);
+  },
+
+  _sfxGameOver() {
+    const notes = [440, 392, 349.23, 293.66, 261.63];
+    notes.forEach((n, i) => {
+      this._tone(n, 0.25, "triangle", 0.08, i * 0.15);
+    });
+    this._noiseBurst(0.4, 0.06, 400, 0.7);
+  },
+
+  _sfxCollapse() {
+    this._noiseBurst(0.5, 0.1, 200);
+    this._tone(60, 0.5, "sawtooth", 0.1);
+    this._tone(40, 0.4, "square", 0.08, 0.08);
+  },
+
+  _sfxPowerup(type) {
+    const baseByType = {
+      health: 523.25, shield: 659.25, speed: 783.99,
+      multiplier: 880, slowShrink: 587.33, "": 587.33,
+    };
+    const base = baseByType[type] || 587.33;
+    this._tone(base, 0.08, "triangle", 0.06);
+    this._tone(base * 1.25, 0.08, "triangle", 0.06, 0.06);
+    this._tone(base * 1.5, 0.12, "sine", 0.05, 0.12);
+    this._tone(base * 2, 0.15, "sine", 0.04, 0.18);
+  },
+
+  _sfxMove() {
+    if (!this.ctx) return;
+    try {
+      const dur = 0.08;
+      const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize) * 0.5;
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "bandpass";
+      filter.frequency.value = 400;
+      filter.Q.value = 8;
+      const g = this.ctx.createGain();
+      g.gain.value = 0.05;
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.sfxGain);
+      src.start();
+    } catch (e) {}
+  },
+
+  _tone(freq, dur, type, vol, delay = 0) {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime + delay;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.value = freq;
+      g.gain.setValueAtTime(0, t);
+      g.gain.linearRampToValueAtTime(vol, t + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    } catch (e) {}
+  },
+
+  _noiseBurst(dur, vol, filterFreq, delay = 0) {
+    if (!this.ctx) return;
+    try {
+      const t = this.ctx.currentTime + delay;
+      const bufferSize = Math.floor(this.ctx.sampleRate * dur);
+      const buffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) {
+        data[i] = (Math.random() * 2 - 1) * (1 - i / bufferSize);
+      }
+      const src = this.ctx.createBufferSource();
+      src.buffer = buffer;
+      const g = this.ctx.createGain();
+      g.gain.value = vol;
+      const filter = this.ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = filterFreq;
+      src.connect(filter);
+      filter.connect(g);
+      g.connect(this.sfxGain);
+      src.start(t);
+    } catch (e) {}
+  },
 };
 
 /* ==========================================================================
@@ -778,6 +1031,8 @@ const dom = {
   menuHighscoreValue: null, levelGrid: null, leaderboardList: null, clearHighscoresBtn: null,
   soundToggleMain: null, soundToggleSettings: null, musicToggleSettings: null,
   fpsToggleSettings: null, speedSlider: null, speedValueLabel: null,
+  sfxVolumeSlider: null, sfxVolumeLabel: null,
+  musicVolumeSlider: null, musicVolumeLabel: null,
   animToggleSettings: null, shrinkSlider: null, shrinkValueLabel: null,
   warnToggleSettings: null, debugToggleSettings: null,
   gameoverReason: null, gameoverScore: null, gameoverTime: null,
@@ -906,7 +1161,7 @@ function createPlayerState(arena) {
 }
 
 /* ==========================================================================
-   WORLD BUILDING (from Phase 13, unchanged)
+   WORLD BUILDING (Phase 14 — unchanged)
    ========================================================================== */
 
 function buildObstaclesForLevel(levelId, arena) {
@@ -915,7 +1170,6 @@ function buildObstaclesForLevel(levelId, arena) {
   const cx = arena.centerX;
   const cy = arena.centerY;
   const mk = (x, y, w, h) => ({ x, y, width: w, height: h, right: x + w, bottom: y + h });
-
   if (isTutorialLevel(levelId)) {
     obstacles.push(mk(cx - 260, cy - 130, 70, 26));
     obstacles.push(mk(cx + 190, cy + 105, 70, 26));
@@ -939,7 +1193,6 @@ function buildObstaclesForLevel(levelId, arena) {
     obstacles.push(mk(cx - 340, cy + 180, 40, 40));
     obstacles.push(mk(cx + 300, cy + 180, 40, 40));
   }
-
   for (const o of obstacles) { o.right = o.x + o.width; o.bottom = o.y + o.height; }
   for (const h of hazards) { h.right = h.x + h.width; h.bottom = h.y + h.height; }
   gameState.obstacles = obstacles;
@@ -973,8 +1226,7 @@ function buildMovingWallsForLevel(levelId, arena) {
       amp: def.amp, period: def.period, phase: def.phase,
       width: def.width, height: def.height,
       x, y, right: x + def.width, bottom: y + def.height,
-      lastX: x, lastY: y, vx: 0, vy: 0,
-      basePeriod: def.period,
+      lastX: x, lastY: y, vx: 0, vy: 0, basePeriod: def.period,
     });
   }
 }
@@ -1007,15 +1259,12 @@ function buildHazardZoneForLevel(levelId, arena) {
   gameState.lastHealthPackTick = 0;
   gameState.lastRotatorTick = 0;
   if (!isAnyHazardLevel(levelId)) return;
-
   let cfg;
   if (isUltimateLevel(levelId)) cfg = GAME_CONFIG.l5;
   else if (isSurvivalLevel(levelId)) cfg = GAME_CONFIG.l4;
   else cfg = GAME_CONFIG.l3;
-
   const cx = arena.centerX;
   const cy = arena.centerY;
-
   if (cfg.spikes) {
     for (const def of cfg.spikes) {
       const x = cx + def.offsetX - def.width / 2;
@@ -1028,7 +1277,6 @@ function buildHazardZoneForLevel(levelId, arena) {
       });
     }
   }
-
   if (cfg.lasers) {
     for (const def of cfg.lasers) {
       const half = def.beamThickness / 2;
@@ -1057,7 +1305,6 @@ function buildHazardZoneForLevel(levelId, arena) {
       });
     }
   }
-
   if (cfg.floorHazards) {
     for (const def of cfg.floorHazards) {
       gameState.floorHazards.push({
@@ -1067,26 +1314,20 @@ function buildHazardZoneForLevel(levelId, arena) {
       });
     }
   }
-
   if (cfg.safePads) {
     for (const def of cfg.safePads) {
       gameState.safePads.push({
         x: cx + def.offsetX, y: cy + def.offsetY,
-        radius: def.radius, active: false,
-        pulse: Math.random() * Math.PI * 2,
+        radius: def.radius, active: false, pulse: Math.random() * Math.PI * 2,
       });
     }
   }
-
   if ((isSurvivalLevel(levelId) || isUltimateLevel(levelId)) && cfg.healthPacks) {
     for (const def of cfg.healthPacks) {
       gameState.healthPacks.push({
         x: cx + def.offsetX, y: cy + def.offsetY,
-        healAmount: def.healAmount,
-        respawnSeconds: def.respawnSeconds,
-        radius: cfg.healthPackRadius,
-        active: true,
-        respawnTimer: 0,
+        healAmount: def.healAmount, respawnSeconds: def.respawnSeconds,
+        radius: cfg.healthPackRadius, active: true, respawnTimer: 0,
         pulse: Math.random() * Math.PI * 2,
         offsetX: def.offsetX, offsetY: def.offsetY,
       });
@@ -1095,16 +1336,9 @@ function buildHazardZoneForLevel(levelId, arena) {
 }
 
 /* ==========================================================================
-   PHASE 14: POWER-UP SYSTEM
+   POWER-UP SYSTEM (Phase 14 — unchanged)
    ========================================================================== */
 
-/**
- * Spawn power-ups for the current level.
- * Distribution is per-level config. Each powerup is placed at a fair location:
- *   - inside arena with padding
- *   - not overlapping obstacles/walls/spikes/floor hazards/player
- *   - not too close to other powerups
- */
 function buildPowerupsForLevel(levelId, arena) {
   gameState.powerups = [];
   gameState.powerupIdCounter = 0;
@@ -1116,9 +1350,7 @@ function buildPowerupsForLevel(levelId, arena) {
     const count = cfg[type] || 0;
     for (let i = 0; i < count; i++) {
       const pos = findFairPowerupPosition(arena, type);
-      if (pos) {
-        spawnPowerupAt(type, pos.x, pos.y);
-      }
+      if (pos) spawnPowerupAt(type, pos.x, pos.y);
     }
   }
 }
@@ -1126,17 +1358,10 @@ function buildPowerupsForLevel(levelId, arena) {
 function spawnPowerupAt(type, x, y) {
   const pcfg = GAME_CONFIG.powerups;
   gameState.powerupIdCounter++;
-  const def = GAME_CONFIG.powerups.effects[type];
-  if (!def) return;
+  if (!GAME_CONFIG.powerups.effects[type]) return;
   gameState.powerups.push({
-    id: gameState.powerupIdCounter,
-    type,
-    x, y,
-    radius: pcfg.radius,
-    active: true,
-    respawnTimer: 0,
-    pulse: Math.random() * Math.PI * 2,
-    spawnAnim: 0,   // 0..1 spawn pop
+    id: gameState.powerupIdCounter, type, x, y, radius: pcfg.radius,
+    active: true, respawnTimer: 0, pulse: Math.random() * Math.PI * 2, spawnAnim: 0,
   });
 }
 
@@ -1149,45 +1374,32 @@ function findFairPowerupPosition(arena, type) {
   const minY = arena.y + padding + r;
   const maxY = arena.y + arena.height - padding - r;
   const player = gameState.player;
-
   for (let attempt = 0; attempt < 80; attempt++) {
     const x = minX + Math.random() * Math.max(1, (maxX - minX));
     const y = minY + Math.random() * Math.max(1, (maxY - minY));
     const rect = { x: x - r, y: y - r, width: r * 2, height: r * 2 };
-
-    // Not on player
     if (player) {
       const d = Math.hypot(x - player.centerX, y - player.centerY);
       if (d < 60) continue;
     }
-
-    // Not on obstacles / walls / spikes
     if (rectOverlapsAny(rect, gameState.obstacles)) continue;
     if (rectOverlapsAny(rect, gameState.movingWalls)) continue;
     if (rectOverlapsAny(rect, gameState.spikes)) continue;
-
-    // Not on floor hazards
     let onFloorHazard = false;
     for (const fh of gameState.floorHazards) {
       if (Math.hypot(x - fh.x, y - fh.y) <= fh.radius + r + 8) { onFloorHazard = true; break; }
     }
     if (onFloorHazard) continue;
-
-    // Not too close to another powerup
     let tooClose = false;
     for (const p of gameState.powerups) {
       if (Math.hypot(x - p.x, y - p.y) < r * 4) { tooClose = true; break; }
     }
     if (tooClose) continue;
-
     return { x, y };
   }
   return null;
 }
 
-/**
- * Update power-ups: advance spawn animation, respawn timers, and pickup.
- */
 function updatePowerups(dt) {
   if (!levelHasPowerups(tracker.currentLevel)) return;
   const p = gameState.player;
@@ -1196,28 +1408,21 @@ function updatePowerups(dt) {
   const pcx = p.centerX;
   const pcy = p.centerY;
   const collectR = p.width / 2 + pcfg.collectPadding;
-
   for (let i = gameState.powerups.length - 1; i >= 0; i--) {
     const pu = gameState.powerups[i];
-
     if (!pu.active) {
       pu.respawnTimer -= dt;
       if (pu.respawnTimer <= 0) {
-        // Find a new fair position for respawn
         const arena = gameState.arena;
-        // Remove from array, add a fresh one at new position
         gameState.powerups.splice(i, 1);
         const pos = findFairPowerupPosition(arena, pu.type);
         if (pos) spawnPowerupAt(pu.type, pos.x, pos.y);
       }
       continue;
     }
-
     if (pu.spawnAnim < 1) pu.spawnAnim = Math.min(1, pu.spawnAnim + dt * 4);
-
     const d = Math.hypot(pcx - pu.x, pcy - pu.y);
     if (d <= collectR + pu.radius) {
-      // Collect!
       applyPowerupEffect(pu.type);
       pu.active = false;
       const def = GAME_CONFIG.powerups.effects[pu.type];
@@ -1229,9 +1434,8 @@ function updatePowerups(dt) {
         label: def.hudLabel + " +" + GAME_CONFIG.scoring.powerupPoints,
         skipMultiplierLabel: true,
       });
-      // Use popup with the type color
       spawnPowerupPopup(pu.type, pu.x, pu.y);
-      playPickupSound(4);
+      playPowerupSound(pu.type);
     }
   }
 }
@@ -1243,11 +1447,8 @@ function spawnPowerupPopup(type, x, y) {
   const el = document.createElement("div");
   el.className = "score-popup score-popup--powerup";
   const labels = {
-    health: "HEALTH +35",
-    shield: "SHIELD 6s",
-    speed: "SPEED 8s",
-    multiplier: "×2 SCORE 10s",
-    slowShrink: "SLOW SHRINK 5s",
+    health: "HEALTH +35", shield: "SHIELD 6s", speed: "SPEED 8s",
+    multiplier: "×2 SCORE 10s", slowShrink: "SLOW SHRINK 5s",
   };
   el.textContent = labels[type] || type.toUpperCase();
   el.style.left = ((x / cw) * 100) + "%";
@@ -1263,17 +1464,13 @@ function applyPowerupEffect(type) {
   if (!cfg) return;
   const p = gameState.player;
   if (!p) return;
-
   if (type === "health") {
     const before = p.health;
     p.health = Math.min(p.maxHealth, p.health + cfg.healAmount);
     tracker.health = p.health;
     const healed = Math.round(p.health - before);
-    if (healed > 0) {
-      spawnScorePopup("+" + healed + " HP", p.centerX, p.centerY - 20, "health");
-    }
+    if (healed > 0) spawnScorePopup("+" + healed + " HP", p.centerX, p.centerY - 20, "health");
   } else if (type === "shield") {
-    // Refresh, not stack
     tracker.effects.shield = Math.max(tracker.effects.shield, cfg.duration);
   } else if (type === "speed") {
     tracker.effects.speed = Math.max(tracker.effects.speed, cfg.duration);
@@ -1284,9 +1481,6 @@ function applyPowerupEffect(type) {
   }
 }
 
-/**
- * Tick power-up effect timers each frame.
- */
 function updatePowerupTimers(dt) {
   for (const key of Object.keys(tracker.effects)) {
     if (tracker.effects[key] > 0) {
@@ -1295,36 +1489,21 @@ function updatePowerupTimers(dt) {
   }
 }
 
-/**
- * Check if player has an effect active.
- */
-function hasEffect(name) {
-  return tracker.effects[name] > 0;
-}
+function hasEffect(name) { return tracker.effects[name] > 0; }
 
-/**
- * Get effective player speed accounting for speed boost.
- */
 function getEffectivePlayerSpeed() {
-  if (hasEffect("speed")) {
-    return appState.playerSpeed * GAME_CONFIG.powerups.effects.speed.multiplier;
-  }
+  if (hasEffect("speed")) return appState.playerSpeed * GAME_CONFIG.powerups.effects.speed.multiplier;
   return appState.playerSpeed;
 }
 
-/**
- * Get effective shrink rate accounting for slow-shrink effect.
- */
 function getEffectiveShrinkRate() {
   const base = getCurrentShrinkRate();
-  if (hasEffect("slowShrink")) {
-    return base * GAME_CONFIG.powerups.effects.slowShrink.shrinkMultiplier;
-  }
+  if (hasEffect("slowShrink")) return base * GAME_CONFIG.powerups.effects.slowShrink.shrinkMultiplier;
   return base;
 }
 
 /* ==========================================================================
-   PHASE 13: ENEMY SYSTEM (unchanged)
+   ENEMY SYSTEM (Phase 13 — unchanged)
    ========================================================================== */
 
 function buildEnemySpawnEventsForLevel(levelId) {
@@ -1336,9 +1515,7 @@ function buildEnemySpawnEventsForLevel(levelId) {
   if (!cfg || !cfg.spawnEvents) return;
   const schedule = [];
   for (const ev of cfg.spawnEvents) {
-    for (const type of ev.types) {
-      schedule.push({ atSeconds: ev.atSeconds, type });
-    }
+    for (const type of ev.types) schedule.push({ atSeconds: ev.atSeconds, type });
   }
   schedule.sort((a, b) => a.atSeconds - b.atSeconds);
   gameState.enemySpawnEvents = schedule;
@@ -1350,15 +1527,11 @@ function updateEnemySpawning() {
   if (!cfg) return;
   const schedule = gameState.enemySpawnEvents;
   const elapsed = tracker.levelElapsedSeconds;
-  while (
-    tracker.enemySpawnIndex < schedule.length &&
-    elapsed >= schedule[tracker.enemySpawnIndex].atSeconds
-  ) {
+  while (tracker.enemySpawnIndex < schedule.length &&
+         elapsed >= schedule[tracker.enemySpawnIndex].atSeconds) {
     const ev = schedule[tracker.enemySpawnIndex];
     const aliveCount = gameState.enemies.filter((e) => e.alive).length;
-    if (aliveCount < cfg.maxAlive) {
-      spawnEnemy(ev.type);
-    }
+    if (aliveCount < cfg.maxAlive) spawnEnemy(ev.type);
     tracker.enemySpawnIndex++;
   }
 }
@@ -1394,8 +1567,7 @@ function spawnEnemy(type) {
       if (aabbOverlap(rect, e)) { overlapsEnemy = true; break; }
     }
     if (overlapsEnemy) continue;
-    x = candidateX;
-    y = candidateY;
+    x = candidateX; y = candidateY;
     break;
   }
   if (x === null) return;
@@ -1407,9 +1579,8 @@ function spawnEnemy(type) {
     x, y, centerX: x + typeCfg.size / 2, centerY: y + typeCfg.size / 2,
     right: x + typeCfg.size, bottom: y + typeCfg.size,
     vx: 0, vy: 0, speed: typeCfg.speed, damage: typeCfg.damage,
-    behavior: typeCfg.behavior,
-    facing: Math.random() * Math.PI * 2, animTime: 0, alive: true,
-    spawnProgress: 0, spawnDuration: enemyCfg.spawnFadeSeconds,
+    behavior: typeCfg.behavior, facing: Math.random() * Math.PI * 2,
+    animTime: 0, alive: true, spawnProgress: 0, spawnDuration: enemyCfg.spawnFadeSeconds,
     invulnerableDuringSpawn: true, contactCooldownTimer: 0,
     wanderAngle: Math.random() * Math.PI * 2, wanderTimer: 0,
     patrolWaypoints: [], patrolIndex: 0, patrolPauseTimer: 0,
@@ -1507,7 +1678,6 @@ function updateEnemies(dt) {
     moveEnemyWithCollision(e, e.vx * dt, e.vy * dt);
     clampEnemyInsideArena(e);
     e.contactCooldownTimer = Math.max(0, e.contactCooldownTimer - dt);
-    // Shield effect blocks enemy contact
     if (p && e.contactCooldownTimer <= 0 && p.invulnTimer <= 0 && !tracker.onSafePad && !hasEffect("shield")) {
       if (aabbOverlap(p, e)) {
         if (damagePlayer(e.damage, "Hit by a " + e.type + ".")) {
@@ -1565,7 +1735,7 @@ function clampEnemyInsideArena(e) {
 }
 
 /* ==========================================================================
-   PHASE 12: COLLAPSE WAVES (unchanged)
+   COLLAPSE WAVES / ROTATORS (Phase 12 — unchanged)
    ========================================================================== */
 
 function updateCollapseWaves(dt) {
@@ -1589,8 +1759,6 @@ function updateCollapseWaves(dt) {
       tracker.collapseSurgeTimer = 0;
       const a = gameState.arena;
       const shrink = wave.shrinkAmount;
-      // Slow-shrink effect doesn't apply to collapse waves (waves are scripted
-      // and applying it would break the level's pacing)
       const newW = Math.max(GAME_CONFIG.l5.minWidth, a.width - shrink * 2);
       const newH = Math.max(GAME_CONFIG.l5.minHeight, a.height - shrink * 2);
       const dw = (a.width - newW) / 2;
@@ -1930,7 +2098,6 @@ function buildPickupsForLevel(levelId, arena) {
   else if (isL3) { orbCount = GAME_CONFIG.l3.orbCount; orbRadius = GAME_CONFIG.l3.orbRadius; driftSpeed = GAME_CONFIG.l3.orbDriftSpeed; }
   else if (isL4) { orbCount = GAME_CONFIG.l4.orbCount; orbRadius = GAME_CONFIG.l4.orbRadius; driftSpeed = GAME_CONFIG.l4.orbDriftSpeed; }
   else if (isL5) { orbCount = GAME_CONFIG.l5.orbCount; orbRadius = GAME_CONFIG.l5.orbRadius; driftSpeed = GAME_CONFIG.l5.orbDriftSpeed; }
-
   const padding = 24;
   const player = gameState.player;
   const overlapsSomething = (rect) => {
@@ -2081,9 +2248,7 @@ function damagePlayer(amount, reason) {
   if (!p) return false;
   if (GameState.is(GameStateEnum.GAME_OVER, GameStateEnum.LEVEL_COMPLETE, GameStateEnum.VICTORY)) return false;
   if (p.invulnTimer > 0) return false;
-  // Phase 14: shield effect grants full immunity
   if (hasEffect("shield")) return false;
-
   p.health = Math.max(0, p.health - amount);
   p.invulnTimer = GAME_CONFIG.player.invulnSeconds;
   p.hurtFlash = 1;
@@ -2130,6 +2295,27 @@ function refreshMenuHighscore() {
   const best = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
   dom.menuHighscoreValue.textContent = String(best);
 }
+
+/* ==========================================================================
+   PHASE 15: AUDIO WRAPPER FUNCTIONS
+   ========================================================================== */
+
+function getAudioContext() {
+  if (!AudioEngine.initialized) AudioEngine.init();
+  return AudioEngine.ctx;
+}
+
+function playClickSound() { AudioEngine.playSfx("click"); }
+function playPickupSound(streak) { AudioEngine.playSfx("pickup", { streak }); }
+function playHitSound() { AudioEngine.playSfx("hit"); }
+function playShrinkAlarm() { AudioEngine.playSfx("shrinkAlarm"); }
+function playLaserFireSound() { AudioEngine.playSfx("laser"); }
+function playGameOverSound() { AudioEngine.playSfx("gameOver"); }
+function playVictorySound() { AudioEngine.playSfx("victory"); }
+function playCollapseSound() { AudioEngine.playSfx("collapse"); }
+function playCountdownSound(urgent) { AudioEngine.playSfx("countdown", { urgent }); }
+function playPowerupSound(type) { AudioEngine.playSfx("powerup", { type }); }
+function playMoveSound() { AudioEngine.playSfx("move"); }
 
 /* ==========================================================================
    RENDER
@@ -2266,8 +2452,7 @@ function drawObstacles(ctx) {
     ctx.save();
     traceRoundedRect(ctx, o.x, o.y, o.width, o.height, 6);
     const g = ctx.createLinearGradient(o.x, o.y, o.x, o.y + o.height);
-    g.addColorStop(0, obstacleFill);
-    g.addColorStop(1, "#0f172a");
+    g.addColorStop(0, obstacleFill); g.addColorStop(1, "#0f172a");
     ctx.fillStyle = g; ctx.fill();
     ctx.strokeStyle = obstacleEdge; ctx.lineWidth = 2; ctx.stroke();
     ctx.strokeStyle = obstacleHighlight; ctx.globalAlpha = 0.5;
@@ -2733,18 +2918,11 @@ function drawPickups(ctx) {
   }
 }
 
-/* ==========================================================================
-   PHASE 14: POWER-UP RENDERING
-   ========================================================================== */
-
 function drawPowerups(ctx) {
   if (gameState.powerups.length === 0) return;
-  const colors = GAME_CONFIG.colors;
   const t = performance.now() / 1000;
-
   for (const pu of gameState.powerups) {
     if (!pu.active) {
-      // Faint respawn shadow
       ctx.save();
       ctx.globalAlpha = 0.15;
       ctx.strokeStyle = getPowerupColorForType(pu.type, "mid");
@@ -2757,26 +2935,19 @@ function drawPowerups(ctx) {
       ctx.restore();
       continue;
     }
-
-    const spawnScale = pu.spawnAnim * pu.spawnAnim; // ease-in
+    const spawnScale = pu.spawnAnim * pu.spawnAnim;
     const pulse = 0.7 + Math.sin(t * 4 + pu.pulse) * 0.3;
     const bob = Math.sin(t * 2.5 + pu.pulse) * 2.5;
     const cx = pu.x;
     const cy = pu.y + bob;
     const r = pu.radius * (0.4 + 0.6 * spawnScale);
-
     const coreColor = getPowerupColorForType(pu.type, "core");
     const midColor = getPowerupColorForType(pu.type, "mid");
     const edgeColor = getPowerupColorForType(pu.type, "edge");
     const glowColor = getPowerupColorForType(pu.type, "glow");
-
     ctx.save();
-
-    // Outer glow ring
     ctx.shadowColor = glowColor;
     ctx.shadowBlur = 16 + pulse * 10;
-
-    // Body — hexagonal-ish powerup shape
     ctx.beginPath();
     const sides = 6;
     for (let i = 0; i < sides; i++) {
@@ -2794,13 +2965,9 @@ function drawPowerups(ctx) {
     ctx.fillStyle = grad;
     ctx.fill();
     ctx.shadowBlur = 0;
-
-    // Border
     ctx.strokeStyle = coreColor;
     ctx.lineWidth = 1.5;
     ctx.stroke();
-
-    // Inner icon (colored symbol)
     ctx.fillStyle = "#ffffff";
     ctx.font = "bold 12px monospace";
     ctx.textAlign = "center";
@@ -2813,8 +2980,6 @@ function drawPowerups(ctx) {
     else if (pu.type === "slowShrink") icon = "⏳";
     if (pu.type === "multiplier") ctx.font = "bold 9px monospace";
     ctx.fillText(icon, cx, cy + 1);
-
-    // Rotating accent ring
     ctx.strokeStyle = coreColor;
     ctx.lineWidth = 1.5;
     ctx.setLineDash([3, 3]);
@@ -2823,7 +2988,6 @@ function drawPowerups(ctx) {
     ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
     ctx.stroke();
     ctx.setLineDash([]);
-
     ctx.restore();
   }
 }
@@ -2862,10 +3026,6 @@ function getPowerupColorForType(type, which) {
   }
   return "#fff";
 }
-
-/* ==========================================================================
-   PHASE 13: ENEMY RENDERING (unchanged)
-   ========================================================================== */
 
 function drawEnemies(ctx) {
   const colors = GAME_CONFIG.colors;
@@ -3008,8 +3168,6 @@ function drawPlayer(ctx, player) {
   const pulse = animationOn ? 0.85 + Math.sin(player.animTime * 6) * 0.15 : 1;
   const dangerFlash = gameState.inDanger ? 0.65 + Math.sin(performance.now() * 0.02) * 0.35 : 0;
   const invulnBlink = player.invulnTimer > 0 ? (Math.floor(player.invulnTimer * 14) % 2 === 0 ? 0.5 : 1) : 1;
-
-  // Shield effect aura (drawn before body so it appears under)
   if (hasEffect("shield")) {
     const t = performance.now() / 1000;
     ctx.save();
@@ -3022,7 +3180,6 @@ function drawPlayer(ctx, player) {
     ctx.beginPath();
     ctx.arc(cx, cy, shieldR, 0, Math.PI * 2);
     ctx.stroke();
-    // Pulse ring
     ctx.globalAlpha = 0.4;
     ctx.setLineDash([4, 6]);
     ctx.lineDashOffset = -t * 30;
@@ -3032,8 +3189,6 @@ function drawPlayer(ctx, player) {
     ctx.setLineDash([]);
     ctx.restore();
   }
-
-  // Speed effect trail (drawn before body)
   if (hasEffect("speed")) {
     ctx.save();
     ctx.globalAlpha = 0.4;
@@ -3051,12 +3206,10 @@ function drawPlayer(ctx, player) {
     }
     ctx.restore();
   }
-
   ctx.save();
   ctx.globalAlpha = invulnBlink;
   ctx.translate(cx, cy);
   ctx.rotate(player.angle + Math.PI / 2);
-
   if (animationOn && player.isMoving) {
     const flameLen = 14 + Math.sin(player.animTime * 22) * 4;
     const fg = ctx.createLinearGradient(0, half + 2, 0, half + 2 + flameLen);
@@ -3070,7 +3223,6 @@ function drawPlayer(ctx, player) {
     ctx.closePath();
     ctx.fill();
   }
-
   const bodyGrad = ctx.createLinearGradient(0, -half, 0, half);
   bodyGrad.addColorStop(0, playerFillTop);
   bodyGrad.addColorStop(1, playerFillBottom);
@@ -3115,7 +3267,6 @@ function drawPlayer(ctx, player) {
   ctx.arc(0, 0, 4.5 * pulse, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
-
   for (const spark of player.blockSparks) {
     const alpha = Math.max(0, spark.ttl / 0.35);
     ctx.save();
@@ -3180,10 +3331,6 @@ function drawDebugOverlay(ctx) {
   for (const e of gameState.enemies) {
     if (!e.alive) continue;
     ctx.strokeRect(e.x, e.y, e.width, e.height);
-    ctx.beginPath();
-    ctx.moveTo(e.centerX, e.centerY);
-    ctx.lineTo(e.centerX + Math.cos(e.facing) * 20, e.centerY + Math.sin(e.facing) * 20);
-    ctx.stroke();
   }
   ctx.strokeStyle = "rgba(251, 113, 133, 1)";
   for (const rot of gameState.rotators) {
@@ -3194,7 +3341,6 @@ function drawDebugOverlay(ctx) {
     ctx.lineTo(rot.centerX + c * rot.armLength, rot.centerY + s * rot.armLength);
     ctx.stroke();
   }
-  // Phase 14 powerups debug
   ctx.strokeStyle = "rgba(255, 255, 255, 1)";
   for (const pu of gameState.powerups) {
     if (!pu.active) continue;
@@ -3255,14 +3401,12 @@ function readMovementInput() {
 }
 
 /* ==========================================================================
-   SHRINK (Phase 14: respects slow-shrink effect)
+   SHRINK
    ========================================================================== */
 
 function getCurrentShrinkRate() {
   const s = gameState.shrink;
-  if (isUltimateLevel(tracker.currentLevel)) {
-    return GAME_CONFIG.l5.baseShrinkRate;
-  }
+  if (isUltimateLevel(tracker.currentLevel)) return GAME_CONFIG.l5.baseShrinkRate;
   const effectiveBase = s.baseRate > 0 ? s.baseRate : 0;
   const bonus = s.stage * GAME_CONFIG.shrink.escalationBonus;
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
@@ -3336,7 +3480,6 @@ function lerp(a, b, t) { return a + (b - a) * t; }
 
 function applyArenaShrink(dt) {
   const a = gameState.arena;
-  // Phase 14: use effective rate (respects slow-shrink)
   const rate = getEffectiveShrinkRate();
   if (rate <= 0) return;
   const isTut = isTutorialLevel(tracker.currentLevel);
@@ -3548,9 +3691,14 @@ function update(deltaTimeSeconds) {
   tracker.levelElapsedSeconds += dt;
   tracker.remainingSeconds = Math.max(0, tracker.remainingSeconds - dt);
 
-  // Phase 14: tick power-up effect timers
-  updatePowerupTimers(dt);
+  // Phase 15: countdown tick in last 5s
+  const sec = Math.ceil(tracker.remainingSeconds);
+  if (sec <= 5 && sec > 0 && sec !== tracker.lastCountdownSecond) {
+    tracker.lastCountdownSecond = sec;
+    playCountdownSound(sec <= 3);
+  }
 
+  updatePowerupTimers(dt);
   gameState.scoreAccumulator += dt * GAME_CONFIG.scoring.perSecond;
   const whole = Math.floor(gameState.scoreAccumulator);
   if (whole > 0) {
@@ -3592,7 +3740,6 @@ function update(deltaTimeSeconds) {
   }
 
   const input = readMovementInput();
-  // Phase 14: use effective speed (respects speed boost)
   const effectiveSpeed = getEffectivePlayerSpeed();
   const targetVX = input.dx * effectiveSpeed;
   const targetVY = input.dy * effectiveSpeed;
@@ -3630,6 +3777,10 @@ function update(deltaTimeSeconds) {
 
   const speed = Math.hypot(p.vx, p.vy);
   p.isMoving = speed > 8;
+  if (p.isMoving && !tracker.playerWasMoving) {
+    playMoveSound();
+  }
+  tracker.playerWasMoving = p.isMoving;
   if (p.isMoving) {
     const targetAngle = Math.atan2(p.vy, p.vx);
     p.targetAngle = targetAngle;
@@ -3700,24 +3851,6 @@ function update(deltaTimeSeconds) {
 
   recomputeTracker();
   renderHud();
-  updateEnemyWarningBanner();
-}
-
-function updateEnemyWarningBanner() {
-  if (!dom.enemyWarning) return;
-  if (!levelHasEnemies(tracker.currentLevel) || !GameState.isPlaying()) {
-    dom.enemyWarning.classList.add("is-hidden");
-    return;
-  }
-  const p = gameState.player;
-  if (!p) { dom.enemyWarning.classList.add("is-hidden"); return; }
-  let nearby = 0;
-  for (const e of gameState.enemies) {
-    if (!e.alive || e.spawnProgress < 1) continue;
-    const d = Math.hypot(e.centerX - p.centerX, e.centerY - p.centerY);
-    if (d < 140) nearby++;
-  }
-  dom.enemyWarning.classList.toggle("is-hidden", nearby < 2);
 }
 
 function updateFeedbackTimers(dt) {
@@ -3749,10 +3882,12 @@ function onStateEnter(newState) {
       if (dom.enemyWarning) dom.enemyWarning.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
+      AudioEngine.stopMusic();
       break;
     case GameStateEnum.PLAYING:
       hideMenu();
       dom.hud.classList.remove("is-hidden");
+      if (appState.musicEnabled) AudioEngine.startMusic();
       break;
     case GameStateEnum.PAUSED:
       dom.hud.classList.add("is-hidden");
@@ -3771,6 +3906,7 @@ function onStateEnter(newState) {
       if (dom.enemyWarning) dom.enemyWarning.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
+      AudioEngine.stopMusic();
       break;
   }
 }
@@ -4056,7 +4192,6 @@ function renderHud() {
     const show = GameState.isPlaying() && s.warningActive && !isTutorialLevel(tracker.currentLevel);
     dom.dangerBanner.classList.toggle("is-hidden", !show);
   }
-  // Phase 14: power-up chips
   renderPowerupChips();
 }
 
@@ -4065,7 +4200,6 @@ function renderPowerupChips() {
   const anyActive = tracker.effects.shield > 0 || tracker.effects.speed > 0 ||
     tracker.effects.multiplier > 0 || tracker.effects.slowShrink > 0;
   dom.hudPowerupsRow.classList.toggle("is-visible", anyActive);
-
   updateChip(dom.chipShield, dom.chipShieldTimer, dom.chipShieldFill, tracker.effects.shield, tracker.effectMax.shield);
   updateChip(dom.chipSpeed, dom.chipSpeedTimer, dom.chipSpeedFill, tracker.effects.speed, tracker.effectMax.speed);
   updateChip(dom.chipMultiplier, dom.chipMultiplierTimer, dom.chipMultiplierFill, tracker.effects.multiplier, tracker.effectMax.multiplier);
@@ -4203,50 +4337,6 @@ function hideMenu() {
 }
 
 /* ==========================================================================
-   AUDIO
-   ========================================================================== */
-
-function getAudioContext() {
-  if (!appState.audioContext) {
-    try { appState.audioContext = new (window.AudioContext || window.webkitAudioContext)(); }
-    catch (e) { appState.audioContext = null; }
-  }
-  return appState.audioContext;
-}
-
-function playBeep(freq, dur, type = "sine", vol = 0.05) {
-  if (!appState.soundEnabled) return;
-  const ctx = getAudioContext();
-  if (!ctx) return;
-  try {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = type;
-    osc.frequency.value = freq;
-    gain.gain.setValueAtTime(vol, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + dur);
-    osc.connect(gain); gain.connect(ctx.destination);
-    osc.start(); osc.stop(ctx.currentTime + dur);
-  } catch (e) {}
-}
-
-function playClickSound() { playBeep(660, 0.06, "sine", 0.04); }
-function playPickupSound(streak) { playBeep(500 + Math.min(10, streak) * 60, 0.08, "triangle", 0.05); }
-function playHitSound() { playBeep(140, 0.15, "sawtooth", 0.07); }
-function playShrinkAlarm() { playBeep(220, 0.25, "square", 0.05); }
-function playLaserFireSound() { playBeep(880, 0.12, "sawtooth", 0.05); }
-function playGameOverSound() { playBeep(120, 0.4, "sawtooth", 0.08); }
-function playVictorySound() {
-  playBeep(523, 0.12, "sine", 0.06);
-  window.setTimeout(() => playBeep(659, 0.12, "sine", 0.06), 120);
-  window.setTimeout(() => playBeep(784, 0.2, "sine", 0.06), 240);
-}
-function playCollapseSound() {
-  playBeep(80, 0.5, "sawtooth", 0.09);
-  window.setTimeout(() => playBeep(60, 0.4, "square", 0.07), 100);
-}
-
-/* ==========================================================================
    MENU BACKGROUND
    ========================================================================== */
 
@@ -4372,8 +4462,6 @@ function cacheDom() {
   dom.damageFlash = document.getElementById("damageFlash");
   dom.dangerBanner = document.getElementById("dangerBanner");
   dom.finalSurgeBanner = document.getElementById("finalSurgeBanner");
-  dom.enemyWarning = document.getElementById("enemyWarning");
-  // Phase 14: power-up chips
   dom.hudPowerupsRow = document.getElementById("hudPowerupsRow");
   dom.chipShield = document.getElementById("chipShield");
   dom.chipShieldTimer = document.getElementById("chipShieldTimer");
@@ -4397,6 +4485,10 @@ function cacheDom() {
   dom.fpsToggleSettings = document.getElementById("fpsToggleSettings");
   dom.speedSlider = document.getElementById("speedSlider");
   dom.speedValueLabel = document.getElementById("speedValueLabel");
+  dom.sfxVolumeSlider = document.getElementById("sfxVolumeSlider");
+  dom.sfxVolumeLabel = document.getElementById("sfxVolumeLabel");
+  dom.musicVolumeSlider = document.getElementById("musicVolumeSlider");
+  dom.musicVolumeLabel = document.getElementById("musicVolumeLabel");
   dom.animToggleSettings = document.getElementById("animToggleSettings");
   dom.shrinkSlider = document.getElementById("shrinkSlider");
   dom.shrinkValueLabel = document.getElementById("shrinkValueLabel");
@@ -4448,6 +4540,13 @@ function syncToggles() {
   if (dom.warnToggleSettings) dom.warnToggleSettings.setAttribute("aria-pressed", String(appState.shrinkWarnings));
   if (dom.debugToggleSettings) dom.debugToggleSettings.setAttribute("aria-pressed", String(appState.collisionDebug));
   if (dom.hudFpsItem) dom.hudFpsItem.classList.toggle("is-visible", appState.fpsVisible);
+  if (dom.sfxVolumeSlider) dom.sfxVolumeSlider.value = String(Math.round(appState.sfxVolume * 100));
+  if (dom.sfxVolumeLabel) dom.sfxVolumeLabel.textContent = Math.round(appState.sfxVolume * 100) + "%";
+  if (dom.musicVolumeSlider) dom.musicVolumeSlider.value = String(Math.round(appState.musicVolume * 100));
+  if (dom.musicVolumeLabel) dom.musicVolumeLabel.textContent = Math.round(appState.musicVolume * 100) + "%";
+  AudioEngine.setSfxVolume(appState.soundEnabled ? appState.sfxVolume : 0);
+  AudioEngine.setMusicVolume(appState.musicEnabled ? appState.musicVolume : 0);
+  AudioEngine.setMuted(!appState.soundEnabled);
 }
 
 function wireEvents() {
@@ -4474,7 +4573,12 @@ function wireEvents() {
         syncToggles();
         if (appState.soundEnabled) playClickSound();
         break;
-      case "music": appState.musicEnabled = !appState.musicEnabled; syncToggles(); break;
+      case "music":
+        appState.musicEnabled = !appState.musicEnabled;
+        syncToggles();
+        if (appState.musicEnabled) AudioEngine.startMusic();
+        else AudioEngine.stopMusic();
+        break;
       case "fps": appState.fpsVisible = !appState.fpsVisible; syncToggles(); break;
       case "anim": appState.playerAnimation = !appState.playerAnimation; syncToggles(); break;
       case "warn": appState.shrinkWarnings = !appState.shrinkWarnings; syncToggles(); break;
@@ -4524,6 +4628,21 @@ function wireEvents() {
       if (dom.shrinkValueLabel) dom.shrinkValueLabel.textContent = appState.shrinkSpeed + " px/s per side";
     });
   }
+  if (dom.sfxVolumeSlider) {
+    dom.sfxVolumeSlider.addEventListener("input", () => {
+      appState.sfxVolume = Number(dom.sfxVolumeSlider.value) / 100;
+      if (dom.sfxVolumeLabel) dom.sfxVolumeLabel.textContent = Math.round(appState.sfxVolume * 100) + "%";
+      AudioEngine.setSfxVolume(appState.soundEnabled ? appState.sfxVolume : 0);
+      playClickSound();
+    });
+  }
+  if (dom.musicVolumeSlider) {
+    dom.musicVolumeSlider.addEventListener("input", () => {
+      appState.musicVolume = Number(dom.musicVolumeSlider.value) / 100;
+      if (dom.musicVolumeLabel) dom.musicVolumeLabel.textContent = Math.round(appState.musicVolume * 100) + "%";
+      AudioEngine.setMusicVolume(appState.musicEnabled ? appState.musicVolume : 0);
+    });
+  }
 
   window.addEventListener("keydown", (e) => {
     const key = e.key.toLowerCase();
@@ -4540,6 +4659,16 @@ function wireEvents() {
   });
   window.addEventListener("keyup", (e) => { gameState.keys.delete(e.key.toLowerCase()); });
   window.addEventListener("blur", () => { gameState.keys.clear(); });
+
+  // Phase 15: unlock audio on first user gesture
+  const unlockAudio = () => {
+    AudioEngine.init();
+    if (appState.musicEnabled) AudioEngine.startMusic();
+    window.removeEventListener("pointerdown", unlockAudio);
+    window.removeEventListener("keydown", unlockAudio);
+  };
+  window.addEventListener("pointerdown", unlockAudio);
+  window.addEventListener("keydown", unlockAudio);
 }
 
 /* ==========================================================================

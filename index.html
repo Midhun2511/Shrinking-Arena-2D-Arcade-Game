@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 14</title>
+  <title>Shrinking Arena — Phase 15</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -61,7 +61,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v14.0</span>
+              <span class="menu-version">v15.0</span>
             </div>
           </div>
         </div>
@@ -163,6 +163,17 @@
                   <span class="toggle-knob"></span>
                 </button>
               </div>
+              <div class="setting-row setting-row--column">
+                <div class="setting-label setting-label--full">
+                  <span class="setting-name">SFX Volume</span>
+                  <span id="sfxVolumeLabel" class="setting-desc">70%</span>
+                </div>
+                <input id="sfxVolumeSlider" class="speed-slider volume-slider" type="range" min="0" max="100" step="5" value="70"
+                  aria-label="Sound effects volume" />
+                <div class="speed-marks">
+                  <span>Mute</span><span>Mid</span><span>Max</span>
+                </div>
+              </div>
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Menu Music</span>
@@ -171,6 +182,17 @@
                 <button id="musicToggleSettings" class="toggle-switch" data-action="music" aria-pressed="false">
                   <span class="toggle-knob"></span>
                 </button>
+              </div>
+              <div class="setting-row setting-row--column">
+                <div class="setting-label setting-label--full">
+                  <span class="setting-name">Music Volume</span>
+                  <span id="musicVolumeLabel" class="setting-desc">45%</span>
+                </div>
+                <input id="musicVolumeSlider" class="speed-slider volume-slider" type="range" min="0" max="100" step="5" value="45"
+                  aria-label="Music volume" />
+                <div class="speed-marks">
+                  <span>Mute</span><span>Mid</span><span>Max</span>
+                </div>
               </div>
               <div class="setting-row">
                 <div class="setting-label">
