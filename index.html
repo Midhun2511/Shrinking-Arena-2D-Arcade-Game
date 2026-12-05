@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 1</title>
+  <title>Shrinking Arena — Phase 2</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -23,6 +23,184 @@
       >
         Your browser does not support HTML5 Canvas. Please open this game in Google Chrome or Microsoft Edge.
       </canvas>
+
+      <!-- ==================== MENU OVERLAY ==================== -->
+      <div id="menuOverlay" class="menu-overlay">
+        <!-- Animated background layer -->
+        <canvas id="menuBgCanvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
+
+        <!-- ============ MAIN MENU ============ -->
+        <div id="screen-main" class="menu-screen is-active" data-screen="main">
+          <div class="menu-panel">
+            <div class="menu-logo-wrap">
+              <h2 class="menu-logo">SHRINKING<span class="menu-logo-accent">ARENA</span></h2>
+              <p class="menu-tagline">Survive the Collapse</p>
+            </div>
+
+            <nav class="menu-nav" aria-label="Main menu">
+              <button class="menu-btn menu-btn--primary" data-action="start" data-nav>
+                <span class="menu-btn-icon">▶</span>
+                <span class="menu-btn-label">Start Game</span>
+              </button>
+              <button class="menu-btn" data-action="levels" data-nav>
+                <span class="menu-btn-icon">◈</span>
+                <span class="menu-btn-label">Level Selection</span>
+              </button>
+              <button class="menu-btn" data-action="instructions" data-nav>
+                <span class="menu-btn-icon">?</span>
+                <span class="menu-btn-label">Instructions</span>
+              </button>
+              <button class="menu-btn" data-action="settings" data-nav>
+                <span class="menu-btn-icon">⚙</span>
+                <span class="menu-btn-label">Settings</span>
+              </button>
+            </nav>
+
+            <div class="menu-footer-row">
+              <button id="soundToggleMain" class="sound-toggle" data-action="sound" aria-pressed="true" aria-label="Toggle sound">
+                <span class="sound-icon sound-icon--on">🔊</span>
+                <span class="sound-icon sound-icon--off">🔇</span>
+                <span class="sound-label">Sound On</span>
+              </button>
+              <span class="menu-version">v2.0</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ LEVEL SELECTION ============ -->
+        <div id="screen-levels" class="menu-screen" data-screen="levels">
+          <div class="menu-panel menu-panel--wide">
+            <h2 class="screen-title">Level Selection</h2>
+            <p class="screen-subtitle">Choose your arena challenge</p>
+            <div id="levelGrid" class="level-grid"></div>
+            <div class="screen-actions">
+              <button class="menu-btn menu-btn--back" data-action="back" data-nav>
+                <span class="menu-btn-icon">←</span>
+                <span class="menu-btn-label">Back</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ INSTRUCTIONS ============ -->
+        <div id="screen-instructions" class="menu-screen" data-screen="instructions">
+          <div class="menu-panel menu-panel--wide">
+            <h2 class="screen-title">Instructions</h2>
+            <div class="info-list">
+              <div class="info-item">
+                <span class="key-badge">W A S D</span>
+                <span class="info-text">Move your player around the arena</span>
+              </div>
+              <div class="info-item">
+                <span class="key-badge">↑ ↓ ← →</span>
+                <span class="info-text">Arrow keys also move the player</span>
+              </div>
+              <div class="info-item">
+                <span class="key-badge">ESC</span>
+                <span class="info-text">Pause / return to menu</span>
+              </div>
+              <div class="info-item">
+                <span class="key-badge">ENTER</span>
+                <span class="info-text">Confirm menu selection</span>
+              </div>
+              <div class="info-item">
+                <span class="key-badge">TAB</span>
+                <span class="info-text">Navigate menu buttons</span>
+              </div>
+            </div>
+            <div class="info-tip">
+              <strong>Goal:</strong> The arena shrinks over time. Stay inside the walls and survive as long as you can!
+            </div>
+            <div class="screen-actions">
+              <button class="menu-btn menu-btn--back" data-action="back" data-nav>
+                <span class="menu-btn-icon">←</span>
+                <span class="menu-btn-label">Back</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ SETTINGS ============ -->
+        <div id="screen-settings" class="menu-screen" data-screen="settings">
+          <div class="menu-panel menu-panel--wide">
+            <h2 class="screen-title">Settings</h2>
+            <div class="settings-list">
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">Sound Effects</span>
+                  <span class="setting-desc">Menu clicks and game audio</span>
+                </div>
+                <button id="soundToggleSettings" class="toggle-switch" data-action="sound" aria-pressed="true">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">Menu Music</span>
+                  <span class="setting-desc">Ambient background music</span>
+                </div>
+                <button id="musicToggleSettings" class="toggle-switch" data-action="music" aria-pressed="false">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">Show FPS</span>
+                  <span class="setting-desc">Display performance counter</span>
+                </div>
+                <button id="fpsToggleSettings" class="toggle-switch" data-action="fps" aria-pressed="false">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+            </div>
+            <div class="screen-actions">
+              <button class="menu-btn menu-btn--back" data-action="back" data-nav>
+                <span class="menu-btn-icon">←</span>
+                <span class="menu-btn-label">Back</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- ============ PAUSE MENU ============ -->
+        <div id="screen-pause" class="menu-screen" data-screen="pause">
+          <div class="menu-panel">
+            <h2 class="screen-title">Paused</h2>
+            <nav class="menu-nav" aria-label="Pause menu">
+              <button class="menu-btn menu-btn--primary" data-action="resume" data-nav>
+                <span class="menu-btn-icon">▶</span>
+                <span class="menu-btn-label">Resume</span>
+              </button>
+              <button class="menu-btn" data-action="restart" data-nav>
+                <span class="menu-btn-icon">↻</span>
+                <span class="menu-btn-label">Restart</span>
+              </button>
+              <button class="menu-btn" data-action="mainmenu" data-nav>
+                <span class="menu-btn-icon">⌂</span>
+                <span class="menu-btn-label">Main Menu</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+      </div>
+      <!-- ==================== /MENU OVERLAY ==================== -->
+
+      <!-- HUD (visible during gameplay) -->
+      <div id="gameHud" class="game-hud is-hidden">
+        <div class="hud-item">
+          <span class="hud-label">LEVEL</span>
+          <span id="hudLevel" class="hud-value">1</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">TIME</span>
+          <span id="hudTime" class="hud-value">0.0s</span>
+        </div>
+        <div class="hud-item">
+          <span class="hud-label">FPS</span>
+          <span id="hudFps" class="hud-value">60</span>
+        </div>
+        <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
+      </div>
     </section>
   </main>
 </body>
