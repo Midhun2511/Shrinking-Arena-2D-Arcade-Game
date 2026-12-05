@@ -1,23 +1,28 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 12: Level 5 – Ultimate Arena
+ * Shrinking Arena — Phase 13: Enemy and Moving Hazard AI
  *
- * Phases 1–11 preserved.
+ * Phases 1–12 preserved.
  *
- * Phase 12 additions:
- *  - Level 5 becomes "Ultimate Arena" (final level):
- *      * LARGE STARTING ARENA: 720×480 gives room at the start.
- *      * STAGED COLLAPSE: three dramatic shrink waves with 3s warnings,
- *        each shrinking the arena by ~160px instantly.
- *      * ROTATING OBSTACLES: two rotating spiked bars whose tips are lethal,
- *        forcing precise timing through their arcs.
- *      * COMBINED THREATS: 4 moving walls + 2 lasers + 2 floor hazards.
- *      * LIMITED COLLECTIBLES: only 5 orbs + 2 health packs (up to +30 HP).
- *      * 60-SECOND FINAL COUNTDOWN.
- *      * SPECIAL WARNINGS: "FINAL SURGE" banner + red vignette + screen shake.
- *      * VICTORY SEQUENCE: confetti particle burst + "ARENA MASTER" title.
- *  - Fairness: 3s collapse warning, 2 safe pads, 1.2s invulnerability after hit.
+ * Phase 13 additions:
+ *  - ENEMY SYSTEM with 4 types:
+ *      * DRONE (fast tracker) — chases player directly, 8 dmg, 110 px/s
+ *      * SENTRY (patrol) — follows waypoint loop, 12 dmg, 70 px/s
+ *      * HUNTER (predictive tracker) — leads the player, 14 dmg, 90 px/s
+ *      * WANDERER (erratic) — random heading changes, 10 dmg, 60 px/s
+ *  - 5 AI BEHAVIORS: patrol, track, predictive-track, wander, and idle-at-spawn
+ *  - SPAWNING with scheduled waves on levels 3, 4, and 5.
+ *  - FAIRNESS SAFEGUARDS:
+ *      * Min 120px spawn distance from player
+ *      * 0.8s fade-in with telegraph (no damage during fade-in)
+ *      * Safe pads make the player immune to enemies
+ *      * Enemies pushed inside arena during shrink waves (never leave them)
+ *      * Per-enemy contact cooldown
+ *      * Enemies collide with obstacles (can't pass through walls)
+ *  - ENEMY-AWARE COLLISION with spatial grid + AABB.
+ *  - ENEMY-AWARE RENDERING (fade-in, telegraph rings, per-type visuals).
+ *  - ENEMY-AWARE PROXIMITY WARNING (banner when enemies are close).
  */
 
 /* ==========================================================================
@@ -50,6 +55,7 @@ const GAME_CONFIG = Object.freeze({
     l2BonusOrbPoints: 90,
     healthPackPoints: 30,
     ultimateClearBonus: 500,
+    enemyDodgeBonus: 25,
   }),
   pickups: Object.freeze({ count: 6, size: 14, radius: 7, driftSpeed: 22, respawnOnCollect: false }),
   tutorial: Object.freeze({
@@ -96,7 +102,7 @@ const GAME_CONFIG = Object.freeze({
     pickupCollectRadiusBonus: 2,
     intro: {
       title: "Hazard Zone",
-      text: "Spikes, lasers, and toxic floor. Use the green safe pads to survive!",
+      text: "Spikes, lasers, toxic floor — AND enemies. Use the green safe pads to survive!",
       duration: 4.5,
     },
     spikes: [
@@ -124,6 +130,14 @@ const GAME_CONFIG = Object.freeze({
     ],
     safePadRegenPerSecond: 4,
     safePadProtectionSeconds: 1.0,
+    // Phase 13: enemy spawn config
+    enemies: {
+      maxAlive: 4,
+      spawnEvents: [
+        { atSeconds: 8,  types: ["drone", "drone", "sentry"] },
+        { atSeconds: 20, types: ["drone", "hunter"] },
+      ],
+    },
   }),
   l4: Object.freeze({
     timeLimitSeconds: 50,
@@ -141,7 +155,7 @@ const GAME_CONFIG = Object.freeze({
     pickupCollectRadiusBonus: 2,
     intro: {
       title: "Survival Challenge",
-      text: "Compact arena, six moving walls, health packs. Grab green packs (+25 HP) to stay alive!",
+      text: "Compact arena, six walls, hazards, AND enemies. Grab health packs to stay alive!",
       duration: 4.5,
     },
     walls: [
@@ -184,11 +198,15 @@ const GAME_CONFIG = Object.freeze({
     ],
     healthPackRadius: 12,
     wallSpeedMultiplierPerStage: 0.12,
+    enemies: {
+      maxAlive: 6,
+      spawnEvents: [
+        { atSeconds: 5,  types: ["drone", "drone"] },
+        { atSeconds: 18, types: ["sentry", "hunter", "drone"] },
+        { atSeconds: 30, types: ["drone", "sentry"] },
+      ],
+    },
   }),
-  /**
-   * PHASE 12: Level 5 – Ultimate Arena config.
-   * Large start, staged collapse, rotating obstacles, combined threats.
-   */
   l5: Object.freeze({
     timeLimitSeconds: 60,
     arenaStartWidth: 720,
@@ -201,78 +219,107 @@ const GAME_CONFIG = Object.freeze({
     pickupCollectRadiusBonus: 2,
     intro: {
       title: "Ultimate Arena",
-      text: "The final gauntlet. The arena collapses in 3 waves. Survive 60 seconds to become ARENA MASTER!",
+      text: "The final gauntlet. Collapse waves, rotators, lasers, AND enemies. Become ARENA MASTER!",
       duration: 5.0,
     },
-
-    // Staged collapse waves. Each wave triggers at the specified time into
-    // the level. Warning starts 'warningSeconds' before the wave.
-    // Each wave shrinks the arena by 'shrinkAmount' px per side instantly.
     collapseWaves: [
       { atSeconds: 12, shrinkAmount: 60, warningSeconds: 3.0, label: "COLLAPSE WAVE 1" },
       { atSeconds: 28, shrinkAmount: 80, warningSeconds: 3.0, label: "COLLAPSE WAVE 2" },
       { atSeconds: 44, shrinkAmount: 100, warningSeconds: 3.0, label: "FINAL SURGE" },
     ],
-    // Gentle continuous shrink in between waves
     baseShrinkRate: 3.0,
-    escalationInterval: 999, // no escalation — waves handle it
+    escalationInterval: 999,
     escalationBonus: 0,
     maxShrinkRate: 3.0,
-
-    // 4 moving walls — 2 horizontal + 2 vertical
     walls: [
       { id: "L5-H1", axis: "x", offsetY: -100, width: 100, height: 16, amp: 160, period: 4.0, phase: 0.0 },
       { id: "L5-H2", axis: "x", offsetY: 100,  width: 100, height: 16, amp: 160, period: 4.8, phase: Math.PI },
       { id: "L5-V1", axis: "y", offsetX: -180, width: 16, height: 90, amp: 120, period: 3.6, phase: Math.PI / 3 },
       { id: "L5-V2", axis: "y", offsetX: 180,  width: 16, height: 90, amp: 120, period: 4.2, phase: -Math.PI / 4 },
     ],
-
-    // Rotating obstacles: spiked bars rotating around a center point.
-    // Player collision with the bar body OR tips deals damage.
     rotators: [
-      {
-        id: "L5-ROT1", offsetX: -130, offsetY: 0,
-        armLength: 80, barThickness: 10, tipRadius: 8,
-        angularSpeed: 1.4,  // radians per second
-        phase: 0.0,
-      },
-      {
-        id: "L5-ROT2", offsetX: 130, offsetY: 0,
-        armLength: 80, barThickness: 10, tipRadius: 8,
-        angularSpeed: -1.4,
-        phase: Math.PI / 2,
-      },
+      { id: "L5-ROT1", offsetX: -130, offsetY: 0, armLength: 80, barThickness: 10, tipRadius: 8, angularSpeed: 1.4, phase: 0.0 },
+      { id: "L5-ROT2", offsetX: 130, offsetY: 0, armLength: 80, barThickness: 10, tipRadius: 8, angularSpeed: -1.4, phase: Math.PI / 2 },
     ],
-
-    // Two lasers with mirrored timing
     lasers: [
       { id: "L5-LASER-V", axis: "x", offsetY: 0, beamThickness: 6, length: 380, from: -220, to: 220, chargeTime: 0.9, activeTime: 0.8, restTime: 1.2, phaseOffset: 0.0, color: "red" },
       { id: "L5-LASER-H", axis: "y", offsetX: 0, beamThickness: 6, length: 600, from: -200, to: 200, chargeTime: 0.9, activeTime: 0.8, restTime: 1.2, phaseOffset: Math.PI, color: "red" },
     ],
-
-    // Floor hazards
     floorHazards: [
       { offsetX: 0, offsetY: -140, radius: 42, dps: 14, color: "toxic" },
       { offsetX: 0, offsetY: 140,  radius: 42, dps: 14, color: "toxic" },
     ],
-
-    // 2 safe pads (limited!)
     safePads: [
       { offsetX: 0, offsetY: 0, radius: 30 },
       { offsetX: 0, offsetY: -210, radius: 28 },
     ],
     safePadRegenPerSecond: 3,
     safePadProtectionSeconds: 1.0,
-
-    // 2 health packs, up to +30 HP, longer respawn (10s)
     healthPacks: [
       { offsetX: -260, offsetY: -180, healAmount: 30, respawnSeconds: 10 },
       { offsetX: 260,  offsetY: 180,  healAmount: 30, respawnSeconds: 10 },
     ],
     healthPackRadius: 12,
-
-    // Rotators spin faster as level progresses
-    rotatorSpeedMultiplier: 1.0, // base; not increased further to keep fair
+    rotatorSpeedMultiplier: 1.0,
+    enemies: {
+      maxAlive: 8,
+      spawnEvents: [
+        { atSeconds: 5,  types: ["drone", "sentry"] },
+        { atSeconds: 15, types: ["drone", "hunter", "wanderer"] },
+        { atSeconds: 30, types: ["sentry", "hunter", "drone"] },
+        { atSeconds: 45, types: ["drone", "drone", "hunter"] },
+      ],
+    },
+  }),
+  /**
+   * PHASE 13: Enemy definitions.
+   */
+  enemies: Object.freeze({
+    spawnFadeSeconds: 0.8,
+    minSpawnDistanceFromPlayer: 120,
+    contactCooldown: 0.6,
+    // Per-type configuration
+    types: Object.freeze({
+      drone: {
+        size: 22,
+        cornerRadius: 11,
+        speed: 110,
+        damage: 8,
+        behavior: "track",
+        color: "purple",
+      },
+      sentry: {
+        size: 26,
+        cornerRadius: 4,
+        speed: 70,
+        damage: 12,
+        behavior: "patrol",
+        color: "amber",
+      },
+      hunter: {
+        size: 24,
+        cornerRadius: 3,
+        speed: 90,
+        damage: 14,
+        behavior: "predictTrack",
+        color: "rose",
+      },
+      wanderer: {
+        size: 20,
+        cornerRadius: 10,
+        speed: 60,
+        damage: 10,
+        behavior: "wander",
+        color: "cyan",
+      },
+    }),
+    // Patrol waypoint generation
+    patrolWaypointsPerEnemy: 3,
+    patrolWaypointRadius: 30,
+    // Wander direction change interval
+    wanderChangeInterval: 1.5,
+    // Track prediction time
+    predictionTime: 0.5,
   }),
   colors: Object.freeze({
     bgCenter: "#0f172a", bgEdge: "#060913", bgGrid: "rgba(56, 189, 248, 0.05)",
@@ -307,12 +354,17 @@ const GAME_CONFIG = Object.freeze({
     safePadGlow: "rgba(16, 185, 129, 0.55)", safePadActive: "rgba(167, 243, 208, 1)",
     healthPackCore: "#dcfce7", healthPackMid: "#22c55e", healthPackEdge: "#15803d",
     healthPackGlow: "rgba(34, 197, 94, 0.75)", healthPackCross: "#ffffff",
-    // Phase 12 rotator colors
     rotatorFill: "#4c0519", rotatorEdge: "#fb7185",
     rotatorGlow: "rgba(251, 113, 133, 0.7)", rotatorTip: "#fecdd3",
     rotatorTipGlow: "rgba(251, 113, 133, 0.9)",
-    // Phase 12 collapse wave warning
     collapseWarning: "rgba(239, 68, 68, 0.85)",
+    // Phase 13 enemy colors
+    droneFill: "#6d28d9", droneEdge: "#c4b5fd", droneCore: "#ede9fe", droneGlow: "rgba(139, 92, 246, 0.75)",
+    sentryFill: "#b45309", sentryEdge: "#fcd34d", sentryCore: "#fef3c7", sentryGlow: "rgba(251, 191, 36, 0.7)",
+    hunterFill: "#9f1239", hunterEdge: "#fda4af", hunterCore: "#ffe4e6", hunterGlow: "rgba(251, 113, 133, 0.75)",
+    wandererFill: "#0e7490", wandererEdge: "#67e8f9", wandererCore: "#cffafe", wandererGlow: "rgba(34, 211, 238, 0.7)",
+    spawnTelegraph: "rgba(255, 255, 255, 0.9)",
+    spawnTelegraphGlow: "rgba(216, 180, 254, 0.85)",
   }),
 });
 
@@ -339,6 +391,15 @@ function isSurvivalLevel(levelId) { return levelId === 4; }
 function isUltimateLevel(levelId) { return levelId === 5; }
 function isAnyHazardLevel(levelId) {
   return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
+}
+function levelHasEnemies(levelId) {
+  return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
+}
+function getEnemyConfigForLevel(levelId) {
+  if (isHazardZoneLevel(levelId)) return GAME_CONFIG.l3.enemies;
+  if (isSurvivalLevel(levelId)) return GAME_CONFIG.l4.enemies;
+  if (isUltimateLevel(levelId)) return GAME_CONFIG.l5.enemies;
+  return null;
 }
 
 /* ==========================================================================
@@ -439,6 +500,10 @@ const tracker = {
   collapseWarningTimer: 0,
   collapseSurgeActive: false,
   collapseSurgeTimer: 0,
+  enemiesSpawned: 0,
+  enemiesDefeated: 0,
+  // Phase 13 spawn scheduling
+  enemySpawnIndex: 0,
 };
 
 function resetTrackerForLevel(levelId) {
@@ -492,6 +557,9 @@ function resetTrackerForLevel(levelId) {
   tracker.collapseWarningTimer = 0;
   tracker.collapseSurgeActive = false;
   tracker.collapseSurgeTimer = 0;
+  tracker.enemiesSpawned = 0;
+  tracker.enemiesDefeated = 0;
+  tracker.enemySpawnIndex = 0;
 }
 
 function resetTrackerForSession() {
@@ -514,6 +582,9 @@ function resetTrackerForSession() {
   tracker.collapseWarningTimer = 0;
   tracker.collapseSurgeActive = false;
   tracker.collapseSurgeTimer = 0;
+  tracker.enemiesSpawned = 0;
+  tracker.enemiesDefeated = 0;
+  tracker.enemySpawnIndex = 0;
   tracker.highScores = HighScoreStorage.load();
   tracker.bestScore = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
   refreshMenuHighscore();
@@ -609,6 +680,9 @@ const gameState = {
   healthPacks: [],
   rotators: [],
   collapseWaves: [],
+  enemies: [],  // Phase 13
+  enemyIdCounter: 0,
+  enemySpawnEvents: [],
   safePadActiveTimer: 0, lastFloorHazardTick: 0, lastSpikeTick: 0, lastLaserTick: 0,
   lastHealthPackTick: 0, lastRotatorTick: 0,
   spatialGrid: null,
@@ -642,7 +716,7 @@ const dom = {
   hudShrinkFill: null, hudShrinkPct: null, hudArenaSize: null,
   hudStreak: null, hudStreakFill: null, hudStreakStatus: null, hudStreakBlock: null,
   pauseBtn: null, damageFlash: null, dangerBanner: null,
-  finalSurgeBanner: null,
+  finalSurgeBanner: null, enemyWarning: null,
   menuHighscoreValue: null, levelGrid: null, leaderboardList: null, clearHighscoresBtn: null,
   soundToggleMain: null, soundToggleSettings: null, musicToggleSettings: null,
   fpsToggleSettings: null, speedSlider: null, speedValueLabel: null,
@@ -802,7 +876,6 @@ function buildObstaclesForLevel(levelId, arena) {
       obstacles.push(mk(cx + def.offsetX - def.width / 2, cy + def.offsetY - def.height / 2, def.width, def.height));
     }
   } else if (isUltimateLevel(levelId)) {
-    // Minimal static obstacles — rotators + walls provide the challenge
     obstacles.push(mk(cx - 340, cy - 220, 40, 40));
     obstacles.push(mk(cx + 300, cy - 220, 40, 40));
     obstacles.push(mk(cx - 340, cy + 180, 40, 40));
@@ -973,6 +1046,356 @@ function buildHazardZoneForLevel(levelId, arena) {
 }
 
 /* ==========================================================================
+   PHASE 13: ENEMY SYSTEM
+   ========================================================================== */
+
+/**
+ * Initialize enemy spawn events for the current level.
+ */
+function buildEnemySpawnEventsForLevel(levelId) {
+  gameState.enemies = [];
+  gameState.enemyIdCounter = 0;
+  gameState.enemySpawnEvents = [];
+  if (!levelHasEnemies(levelId)) return;
+
+  const cfg = getEnemyConfigForLevel(levelId);
+  if (!cfg || !cfg.spawnEvents) return;
+
+  // Flatten spawn events into a schedule (preserve order by time).
+  const schedule = [];
+  for (const ev of cfg.spawnEvents) {
+    for (const type of ev.types) {
+      schedule.push({ atSeconds: ev.atSeconds, type });
+    }
+  }
+  schedule.sort((a, b) => a.atSeconds - b.atSeconds);
+  gameState.enemySpawnEvents = schedule;
+}
+
+/**
+ * Attempt to spawn enemies whose time has arrived.
+ */
+function updateEnemySpawning() {
+  if (!levelHasEnemies(tracker.currentLevel)) return;
+  const cfg = getEnemyConfigForLevel(tracker.currentLevel);
+  if (!cfg) return;
+  const schedule = gameState.enemySpawnEvents;
+  const elapsed = tracker.levelElapsedSeconds;
+
+  while (
+    tracker.enemySpawnIndex < schedule.length &&
+    elapsed >= schedule[tracker.enemySpawnIndex].atSeconds
+  ) {
+    const ev = schedule[tracker.enemySpawnIndex];
+    const aliveCount = gameState.enemies.filter((e) => e.alive).length;
+    if (aliveCount < cfg.maxAlive) {
+      spawnEnemy(ev.type);
+    }
+    tracker.enemySpawnIndex++;
+  }
+}
+
+/**
+ * Spawn a single enemy of the given type at a fair position.
+ * Fairness rules:
+ *   - Must be at least minSpawnDistanceFromPlayer away from player
+ *   - Must be inside arena (with padding from borders)
+ *   - Not overlapping obstacles / hazards / walls / other enemies / player
+ *   - Enemies fade in over spawnFadeSeconds (no damage during fade-in)
+ */
+function spawnEnemy(type) {
+  const typeCfg = GAME_CONFIG.enemies.types[type];
+  if (!typeCfg) return;
+  const arena = gameState.arena;
+  const p = gameState.player;
+  const enemyCfg = GAME_CONFIG.enemies;
+
+  const padding = 40;
+  const minX = arena.x + padding;
+  const maxX = arena.x + arena.width - padding - typeCfg.size;
+  const minY = arena.y + padding;
+  const maxY = arena.y + arena.height - padding - typeCfg.size;
+
+  let x = null, y = null;
+  const maxAttempts = 60;
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    const candidateX = minX + Math.random() * Math.max(1, (maxX - minX));
+    const candidateY = minY + Math.random() * Math.max(1, (maxY - minY));
+    const cx = candidateX + typeCfg.size / 2;
+    const cy = candidateY + typeCfg.size / 2;
+
+    // Fairness: distance from player
+    if (p) {
+      const d = Math.hypot(cx - p.centerX, cy - p.centerY);
+      if (d < enemyCfg.minSpawnDistanceFromPlayer) continue;
+    }
+
+    // Overlap check
+    const rect = { x: candidateX, y: candidateY, width: typeCfg.size, height: typeCfg.size };
+    if (rectOverlapsAny(rect, gameState.obstacles)) continue;
+    if (rectOverlapsAny(rect, gameState.movingWalls)) continue;
+    if (rectOverlapsAny(rect, gameState.spikes)) continue;
+    // Skip floor hazard check (enemies can spawn on them fine), but not on top of another enemy
+    let overlapsEnemy = false;
+    for (const e of gameState.enemies) {
+      if (!e.alive) continue;
+      if (aabbOverlap(rect, e)) { overlapsEnemy = true; break; }
+    }
+    if (overlapsEnemy) continue;
+
+    x = candidateX;
+    y = candidateY;
+    break;
+  }
+
+  if (x === null) return; // Failed to find fair spot — skip this spawn (won't crash)
+
+  gameState.enemyIdCounter++;
+  tracker.enemiesSpawned++;
+
+  const enemy = {
+    id: gameState.enemyIdCounter,
+    type,
+    width: typeCfg.size,
+    height: typeCfg.size,
+    x, y,
+    centerX: x + typeCfg.size / 2,
+    centerY: y + typeCfg.size / 2,
+    right: x + typeCfg.size,
+    bottom: y + typeCfg.size,
+    vx: 0,
+    vy: 0,
+    speed: typeCfg.speed,
+    damage: typeCfg.damage,
+    behavior: typeCfg.behavior,
+    facing: Math.random() * Math.PI * 2,
+    animTime: 0,
+    alive: true,
+    // Spawn fade-in
+    spawnProgress: 0, // 0..1
+    spawnDuration: enemyCfg.spawnFadeSeconds,
+    invulnerableDuringSpawn: true,
+    // Contact damage cooldown
+    contactCooldownTimer: 0,
+    // Wander state
+    wanderAngle: Math.random() * Math.PI * 2,
+    wanderTimer: 0,
+    // Patrol state (generated lazily when behavior is patrol)
+    patrolWaypoints: [],
+    patrolIndex: 0,
+    patrolPauseTimer: 0,
+    // Visual pulse
+    pulse: Math.random() * Math.PI * 2,
+  };
+
+  // Set up patrol waypoints
+  if (enemy.behavior === "patrol") {
+    const n = enemyCfg.patrolWaypointsPerEnemy;
+    for (let i = 0; i < n; i++) {
+      const wx = arena.x + 60 + Math.random() * (arena.width - 120);
+      const wy = arena.y + 60 + Math.random() * (arena.height - 120);
+      enemy.patrolWaypoints.push({ x: wx, y: wy });
+    }
+  }
+
+  gameState.enemies.push(enemy);
+}
+
+function rectOverlapsAny(rect, list) {
+  for (const obj of list) {
+    if (aabbOverlap(rect, obj)) return true;
+  }
+  return false;
+}
+
+/**
+ * Update all enemies each frame.
+ *  - Advance spawn fade-in
+ *  - Update AI behavior
+ *  - Resolve collisions with obstacles/walls
+ *  - Resolve collision with arena bounds (stay inside even during shrink)
+ *  - Contact damage to player (respecting safe pad + invuln + cooldown)
+ *  - Remove enemies that fall outside arena after a collapse wave
+ */
+function updateEnemies(dt) {
+  if (gameState.enemies.length === 0) return;
+  const arena = gameState.arena;
+  const p = gameState.player;
+  const now = performance.now() / 1000;
+  const enemyCfg = GAME_CONFIG.enemies;
+
+  for (let i = gameState.enemies.length - 1; i >= 0; i--) {
+    const e = gameState.enemies[i];
+    if (!e.alive) {
+      gameState.enemies.splice(i, 1);
+      continue;
+    }
+
+    // Spawn fade-in
+    if (e.spawnProgress < 1) {
+      e.spawnProgress = Math.min(1, e.spawnProgress + dt / e.spawnDuration);
+      // Enemies don't move or deal damage during spawn fade-in
+      if (e.spawnProgress >= 1) {
+        e.invulnerableDuringSpawn = false;
+      }
+      // Still clamp inside arena
+      clampEnemyInsideArena(e);
+      continue;
+    }
+
+    // AI behavior — compute desired velocity
+    let desiredVX = 0;
+    let desiredVY = 0;
+
+    if (e.behavior === "track") {
+      if (p) {
+        const dx = p.centerX - e.centerX;
+        const dy = p.centerY - e.centerY;
+        const d = Math.hypot(dx, dy) || 1;
+        desiredVX = (dx / d) * e.speed;
+        desiredVY = (dy / d) * e.speed;
+        e.facing = Math.atan2(dy, dx);
+      }
+    } else if (e.behavior === "predictTrack") {
+      if (p) {
+        const predictTime = enemyCfg.predictionTime;
+        const targetX = p.centerX + (p.vx || 0) * predictTime;
+        const targetY = p.centerY + (p.vy || 0) * predictTime;
+        const dx = targetX - e.centerX;
+        const dy = targetY - e.centerY;
+        const d = Math.hypot(dx, dy) || 1;
+        desiredVX = (dx / d) * e.speed;
+        desiredVY = (dy / d) * e.speed;
+        e.facing = Math.atan2(dy, dx);
+      }
+    } else if (e.behavior === "patrol") {
+      // Move toward current waypoint
+      if (e.patrolWaypoints.length > 0) {
+        const wp = e.patrolWaypoints[e.patrolIndex];
+        const dx = wp.x - e.centerX;
+        const dy = wp.y - e.centerY;
+        const d = Math.hypot(dx, dy);
+        if (d < 20) {
+          // Reached waypoint — pause briefly, then go to next
+          e.patrolPauseTimer += dt;
+          if (e.patrolPauseTimer >= 0.3) {
+            e.patrolPauseTimer = 0;
+            e.patrolIndex = (e.patrolIndex + 1) % e.patrolWaypoints.length;
+          }
+        } else {
+          desiredVX = (dx / d) * e.speed;
+          desiredVY = (dy / d) * e.speed;
+          e.facing = Math.atan2(dy, dx);
+        }
+      }
+    } else if (e.behavior === "wander") {
+      e.wanderTimer += dt;
+      if (e.wanderTimer >= enemyCfg.wanderChangeInterval) {
+        e.wanderTimer = 0;
+        e.wanderAngle += (Math.random() - 0.5) * Math.PI * 1.5;
+      }
+      // Bounce off walls (arena bounds) by adjusting wanderAngle
+      if (e.centerX < arena.x + 40) e.wanderAngle = 0 + (Math.random() - 0.5) * 0.5;
+      if (e.centerX > arena.x + arena.width - 40) e.wanderAngle = Math.PI + (Math.random() - 0.5) * 0.5;
+      if (e.centerY < arena.y + 40) e.wanderAngle = Math.PI / 2 + (Math.random() - 0.5) * 0.5;
+      if (e.centerY > arena.y + arena.height - 40) e.wanderAngle = -Math.PI / 2 + (Math.random() - 0.5) * 0.5;
+      desiredVX = Math.cos(e.wanderAngle) * e.speed;
+      desiredVY = Math.sin(e.wanderAngle) * e.speed;
+      e.facing = e.wanderAngle;
+    }
+
+    // Smooth velocity toward desired
+    const smoothFactor = Math.min(1, dt * 6);
+    e.vx += (desiredVX - e.vx) * smoothFactor;
+    e.vy += (desiredVY - e.vy) * smoothFactor;
+
+    // Move with collision
+    moveEnemyWithCollision(e, e.vx * dt, e.vy * dt);
+
+    // Clamp inside arena (even during shrink waves)
+    clampEnemyInsideArena(e);
+
+    // Contact damage
+    e.contactCooldownTimer = Math.max(0, e.contactCooldownTimer - dt);
+    if (p && e.contactCooldownTimer <= 0 && p.invulnTimer <= 0 && !tracker.onSafePad) {
+      if (aabbOverlap(p, e)) {
+        if (damagePlayer(e.damage, "Hit by a " + e.type + ".")) {
+          e.contactCooldownTimer = enemyCfg.contactCooldown;
+          // Knockback player away from enemy
+          const ang = Math.atan2(p.centerY - e.centerY, p.centerX - e.centerX);
+          p.vx = Math.cos(ang) * 300;
+          p.vy = Math.sin(ang) * 300;
+          gameState.hitStopTimer = 0.05;
+        }
+      }
+    }
+
+    e.animTime += dt;
+    e.pulse += dt * 3;
+  }
+}
+
+/**
+ * Move enemy with basic obstacle collision (no soft push — just resolution).
+ */
+function moveEnemyWithCollision(enemy, dx, dy) {
+  const a = gameState.arena;
+
+  // X axis
+  enemy.x += dx;
+  const xColliders = queryGrid(
+    { x: enemy.x - 8, y: enemy.y - 8, width: enemy.width + 16, height: enemy.height + 16 },
+    "obstacle"
+  );
+  for (const o of xColliders) {
+    if (!aabbOverlap(enemy, o)) continue;
+    if (dx > 0) enemy.x = o.x - enemy.width;
+    else if (dx < 0) enemy.x = o.x + o.width;
+    enemy.vx = 0;
+  }
+  // Arena X bounds
+  if (enemy.x < a.x) { enemy.x = a.x; enemy.vx = 0; }
+  if (enemy.x > a.x + a.width - enemy.width) { enemy.x = a.x + a.width - enemy.width; enemy.vx = 0; }
+
+  // Y axis
+  enemy.y += dy;
+  const yColliders = queryGrid(
+    { x: enemy.x - 8, y: enemy.y - 8, width: enemy.width + 16, height: enemy.height + 16 },
+    "obstacle"
+  );
+  for (const o of yColliders) {
+    if (!aabbOverlap(enemy, o)) continue;
+    if (dy > 0) enemy.y = o.y - enemy.height;
+    else if (dy < 0) enemy.y = o.y + o.height;
+    enemy.vy = 0;
+  }
+  // Arena Y bounds
+  if (enemy.y < a.y) { enemy.y = a.y; enemy.vy = 0; }
+  if (enemy.y > a.y + a.height - enemy.height) { enemy.y = a.y + a.height - enemy.height; enemy.vy = 0; }
+
+  enemy.centerX = enemy.x + enemy.width / 2;
+  enemy.centerY = enemy.y + enemy.height / 2;
+  enemy.right = enemy.x + enemy.width;
+  enemy.bottom = enemy.y + enemy.height;
+}
+
+/**
+ * Clamp enemy inside arena bounds (called after shrink waves).
+ */
+function clampEnemyInsideArena(e) {
+  const a = gameState.arena;
+  if (e.x < a.x) e.x = a.x + 2;
+  if (e.x + e.width > a.x + a.width) e.x = a.x + a.width - e.width - 2;
+  if (e.y < a.y) e.y = a.y + 2;
+  if (e.y + e.height > a.y + a.height) e.y = a.y + a.height - e.height - 2;
+  e.centerX = e.x + e.width / 2;
+  e.centerY = e.y + e.height / 2;
+  e.right = e.x + e.width;
+  e.bottom = e.y + e.height;
+}
+
+/* ==========================================================================
    PHASE 12: COLLAPSE WAVES
    ========================================================================== */
 
@@ -984,7 +1407,6 @@ function updateCollapseWaves(dt) {
   const wave = waves[tracker.collapseWaveIndex];
   const elapsed = tracker.levelElapsedSeconds;
 
-  // Warning phase
   if (!tracker.collapseWarningActive && !tracker.collapseSurgeActive) {
     if (elapsed >= wave.atSeconds - wave.warningSeconds) {
       tracker.collapseWarningActive = true;
@@ -995,7 +1417,6 @@ function updateCollapseWaves(dt) {
   } else if (tracker.collapseWarningActive) {
     tracker.collapseWarningTimer += dt;
     if (elapsed >= wave.atSeconds) {
-      // Trigger the wave — instant shrink
       tracker.collapseWarningActive = false;
       tracker.collapseSurgeActive = true;
       tracker.collapseSurgeTimer = 0;
@@ -1011,7 +1432,7 @@ function updateCollapseWaves(dt) {
       a.centerX = a.x + a.width / 2;
       a.centerY = a.y + a.height / 2;
 
-      // Push player inside if outside
+      // Push player inside
       const p = gameState.player;
       if (p) {
         p.x = Math.max(a.x + 2, Math.min(p.x, a.x + a.width - p.width - 2));
@@ -1020,7 +1441,11 @@ function updateCollapseWaves(dt) {
         p.centerY = p.y + p.height / 2;
       }
 
-      // Screen shake + damage flash for drama
+      // Push enemies inside (fairness)
+      for (const e of gameState.enemies) {
+        if (e.alive) clampEnemyInsideArena(e);
+      }
+
       gameState.shake.intensity = Math.min(1, gameState.shake.intensity + 0.7);
       if (dom.damageFlash) {
         dom.damageFlash.classList.add("is-active");
@@ -1058,15 +1483,12 @@ function updateRotators(dt) {
   const p = gameState.player;
 
   for (const rot of gameState.rotators) {
-    // Follow arena center
     rot.centerX = a.centerX + rot.offsetX;
     rot.centerY = a.centerY + rot.offsetY;
     rot.angle += rot.angularSpeed * dt;
 
-    // Check player vs rotator
     if (!p || p.invulnTimer > 0 || tracker.onSafePad) continue;
 
-    // Bar endpoints
     const c = Math.cos(rot.angle);
     const s = Math.sin(rot.angle);
     const x1 = rot.centerX - c * rot.armLength;
@@ -1074,16 +1496,13 @@ function updateRotators(dt) {
     const x2 = rot.centerX + c * rot.armLength;
     const y2 = rot.centerY + s * rot.armLength;
 
-    // Check collision with bar (line segment vs player rect, simplified as point-circle)
     const pcx = p.centerX;
     const pcy = p.centerY;
     const pr = Math.max(p.width, p.height) / 2 - 4;
 
-    // Distance from player center to line segment
     const d = pointToSegmentDistance(pcx, pcy, x1, y1, x2, y2);
     const barHalf = rot.barThickness / 2 + pr;
     if (d <= barHalf) {
-      // Hit — but only if not on safe pad
       if (damagePlayer(11, "Hit by a rotating spike bar.")) {
         const ang = Math.atan2(pcy - rot.centerY, pcx - rot.centerX);
         p.vx = Math.cos(ang) * 280;
@@ -1093,7 +1512,6 @@ function updateRotators(dt) {
       continue;
     }
 
-    // Check tip collisions
     const tip1Dist = Math.hypot(pcx - x1, pcy - y1);
     const tip2Dist = Math.hypot(pcx - x2, pcy - y2);
     const tipHit = rot.tipRadius + pr;
@@ -1123,7 +1541,7 @@ function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
 }
 
 /* ==========================================================================
-   LASER / WALL / HAZARD UPDATE (unchanged from Phase 11)
+   LASER / WALL / HAZARD UPDATE
    ========================================================================== */
 
 function updateLasers(dt) {
@@ -1367,7 +1785,7 @@ function checkSpikeCollisions(dt) {
 }
 
 /* ==========================================================================
-   PICKUPS / COLLISION / DAMAGE — same as Phase 11
+   PICKUPS / COLLISION / DAMAGE
    ========================================================================== */
 
 function buildPickupsForLevel(levelId, arena) {
@@ -2136,9 +2554,6 @@ function drawMovingWalls(ctx) {
   }
 }
 
-/**
- * Phase 12: draw rotating spiked bars.
- */
 function drawRotators(ctx) {
   const colors = GAME_CONFIG.colors;
   const t = performance.now() / 1000;
@@ -2151,7 +2566,6 @@ function drawRotators(ctx) {
     const y2 = rot.centerY + s * rot.armLength;
 
     ctx.save();
-    // Draw bar
     ctx.strokeStyle = colors.rotatorEdge;
     ctx.lineWidth = rot.barThickness;
     ctx.lineCap = "round";
@@ -2163,7 +2577,6 @@ function drawRotators(ctx) {
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // Bar inner highlight
     ctx.strokeStyle = "rgba(254, 205, 211, 0.5)";
     ctx.lineWidth = rot.barThickness * 0.4;
     ctx.beginPath();
@@ -2171,7 +2584,6 @@ function drawRotators(ctx) {
     ctx.lineTo(x2, y2);
     ctx.stroke();
 
-    // Hub
     ctx.fillStyle = colors.rotatorFill;
     ctx.strokeStyle = colors.rotatorEdge;
     ctx.lineWidth = 2;
@@ -2180,7 +2592,6 @@ function drawRotators(ctx) {
     ctx.fill();
     ctx.stroke();
 
-    // Tips (spikes)
     for (const tip of [{ x: x1, y: y1 }, { x: x2, y: y2 }]) {
       const pulse = 0.7 + Math.sin(t * 6) * 0.3;
       ctx.shadowColor = colors.rotatorTipGlow;
@@ -2193,7 +2604,6 @@ function drawRotators(ctx) {
       ctx.strokeStyle = colors.rotatorEdge;
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      // Inner X mark
       ctx.strokeStyle = "rgba(239, 68, 68, 0.8)";
       ctx.lineWidth = 1.5;
       ctx.beginPath();
@@ -2254,6 +2664,168 @@ function drawPickups(ctx) {
     ctx.beginPath();
     ctx.arc(cx - r * 0.35, cy - r * 0.35, r * 0.22, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
+  }
+}
+
+/* ==========================================================================
+   PHASE 13: ENEMY RENDERING
+   ========================================================================== */
+
+function drawEnemies(ctx) {
+  const colors = GAME_CONFIG.colors;
+  const t = performance.now() / 1000;
+  for (const e of gameState.enemies) {
+    if (!e.alive) continue;
+
+    const alpha = e.spawnProgress;
+    const cx = e.x + e.width / 2;
+    const cy = e.y + e.height / 2;
+    const r = e.width / 2;
+
+    // Spawn telegraph ring
+    if (e.spawnProgress < 1) {
+      ctx.save();
+      ctx.globalAlpha = (1 - e.spawnProgress) * 0.9;
+      ctx.strokeStyle = colors.spawnTelegraph;
+      ctx.lineWidth = 2;
+      ctx.shadowColor = colors.spawnTelegraphGlow;
+      ctx.shadowBlur = 16;
+      const ringR = r + 6 + e.spawnProgress * 22;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR, 0, Math.PI * 2);
+      ctx.stroke();
+      // Charging inner circle
+      ctx.shadowBlur = 8;
+      ctx.strokeStyle = colors.spawnTelegraphGlow;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, ringR * 0.5, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * e.spawnProgress);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Set type-specific colors
+    let fillColor, edgeColor, coreColor, glowColor;
+    if (e.type === "drone") {
+      fillColor = colors.droneFill; edgeColor = colors.droneEdge;
+      coreColor = colors.droneCore; glowColor = colors.droneGlow;
+    } else if (e.type === "sentry") {
+      fillColor = colors.sentryFill; edgeColor = colors.sentryEdge;
+      coreColor = colors.sentryCore; glowColor = colors.sentryGlow;
+    } else if (e.type === "hunter") {
+      fillColor = colors.hunterFill; edgeColor = colors.hunterEdge;
+      coreColor = colors.hunterCore; glowColor = colors.hunterGlow;
+    } else {
+      fillColor = colors.wandererFill; edgeColor = colors.wandererEdge;
+      coreColor = colors.wandererCore; glowColor = colors.wandererGlow;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+
+    // Trail for hunter
+    if (e.type === "hunter") {
+      ctx.globalAlpha = alpha * 0.4;
+      ctx.fillStyle = glowColor;
+      ctx.beginPath();
+      ctx.arc(cx - Math.cos(e.facing) * 8, cy - Math.sin(e.facing) * 8, r * 0.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = alpha;
+    }
+
+    // Body
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = 14;
+    const pulse = 0.85 + Math.sin(t * 4 + e.pulse) * 0.15;
+    ctx.fillStyle = fillColor;
+
+    if (e.type === "drone") {
+      // Circular
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * pulse, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = edgeColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Inner eye
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(e.facing) * r * 0.3, cy + Math.sin(e.facing) * r * 0.3, r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (e.type === "sentry") {
+      // Square
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(e.facing + Math.PI / 4);
+      ctx.fillRect(-r * 0.8 * pulse, -r * 0.8 * pulse, r * 1.6 * pulse, r * 1.6 * pulse);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = edgeColor;
+      ctx.lineWidth = 2;
+      ctx.strokeRect(-r * 0.8 * pulse, -r * 0.8 * pulse, r * 1.6 * pulse, r * 1.6 * pulse);
+      // Center dot
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(0, 0, r * 0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (e.type === "hunter") {
+      // Triangle pointing toward facing
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(e.facing);
+      ctx.beginPath();
+      ctx.moveTo(r * 1.1 * pulse, 0);
+      ctx.lineTo(-r * 0.8 * pulse, -r * 0.9 * pulse);
+      ctx.lineTo(-r * 0.8 * pulse, r * 0.9 * pulse);
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = edgeColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Inner eye
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(r * 0.3, 0, r * 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else {
+      // Wanderer — circle with wobbly edge
+      ctx.beginPath();
+      const wobble = 5;
+      for (let i = 0; i <= wobble; i++) {
+        const ang = (i / wobble) * Math.PI * 2;
+        const rr = r * pulse * (1 + Math.sin(ang * 3 + t * 4 + e.pulse) * 0.15);
+        const px = cx + Math.cos(ang) * rr;
+        const py = cy + Math.sin(ang) * rr;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = edgeColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Inner dot
+      ctx.fillStyle = coreColor;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r * 0.35, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Damage cooldown indicator (flash when recently hit player)
+    if (e.contactCooldownTimer > 0) {
+      ctx.globalAlpha = alpha * 0.5;
+      ctx.strokeStyle = "#f87171";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
     ctx.restore();
   }
 }
@@ -2398,7 +2970,18 @@ function drawDebugOverlay(ctx) {
     if (!pk.alive) continue;
     ctx.beginPath(); ctx.arc(pk.x, pk.y, pk.radius, 0, Math.PI * 2); ctx.stroke();
   }
-  // Rotators debug
+  // Enemy debug
+  ctx.strokeStyle = "rgba(192, 38, 211, 1)";
+  ctx.lineWidth = 2;
+  for (const e of gameState.enemies) {
+    if (!e.alive) continue;
+    ctx.strokeRect(e.x, e.y, e.width, e.height);
+    // Facing line
+    ctx.beginPath();
+    ctx.moveTo(e.centerX, e.centerY);
+    ctx.lineTo(e.centerX + Math.cos(e.facing) * 20, e.centerY + Math.sin(e.facing) * 20);
+    ctx.stroke();
+  }
   ctx.strokeStyle = "rgba(251, 113, 133, 1)";
   for (const rot of gameState.rotators) {
     const c = Math.cos(rot.angle);
@@ -2440,6 +3023,7 @@ function render() {
   drawPickups(ctx);
   drawHealthPacks(ctx);
   drawLasers(ctx);
+  drawEnemies(ctx);
   drawPlayer(ctx, player);
   drawDebugOverlay(ctx);
   ctx.restore();
@@ -2780,6 +3364,7 @@ function update(deltaTimeSeconds) {
   updateTutorialHints(dt);
   updateIntroCallout(dt);
   updateCollapseWaves(dt);
+  updateEnemySpawning();
 
   const p = gameState.player;
   const a = gameState.arena;
@@ -2794,6 +3379,7 @@ function update(deltaTimeSeconds) {
     updateLasers(dt);
     updateRotators(dt);
     updateSafePadsAndFloors(dt);
+    updateEnemies(dt);
     recomputeTracker();
     renderHud();
     return;
@@ -2816,6 +3402,7 @@ function update(deltaTimeSeconds) {
   updateLasers(dt);
   updateRotators(dt);
   updateSafePadsAndFloors(dt);
+  updateEnemies(dt);
 
   rebuildSpatialGrid();
   const dx = p.vx * dt, dy = p.vy * dt;
@@ -2906,6 +3493,27 @@ function update(deltaTimeSeconds) {
 
   recomputeTracker();
   renderHud();
+  updateEnemyWarningBanner();
+}
+
+/**
+ * Show/hide enemy proximity warning banner when 2+ enemies are close.
+ */
+function updateEnemyWarningBanner() {
+  if (!dom.enemyWarning) return;
+  if (!levelHasEnemies(tracker.currentLevel) || !GameState.isPlaying()) {
+    dom.enemyWarning.classList.add("is-hidden");
+    return;
+  }
+  const p = gameState.player;
+  if (!p) { dom.enemyWarning.classList.add("is-hidden"); return; }
+  let nearby = 0;
+  for (const e of gameState.enemies) {
+    if (!e.alive || e.spawnProgress < 1) continue;
+    const d = Math.hypot(e.centerX - p.centerX, e.centerY - p.centerY);
+    if (d < 140) nearby++;
+  }
+  dom.enemyWarning.classList.toggle("is-hidden", nearby < 2);
 }
 
 function updateFeedbackTimers(dt) {
@@ -2934,6 +3542,7 @@ function onStateEnter(newState) {
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
       if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
+      if (dom.enemyWarning) dom.enemyWarning.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
       break;
@@ -2945,6 +3554,7 @@ function onStateEnter(newState) {
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
       if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
+      if (dom.enemyWarning) dom.enemyWarning.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
       break;
@@ -2954,6 +3564,7 @@ function onStateEnter(newState) {
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
       if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
+      if (dom.enemyWarning) dom.enemyWarning.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
       break;
@@ -2966,7 +3577,9 @@ function startSessionAtLevel(levelId) {
   resetTrackerForLevel(levelId);
   resetWorldForLevel(levelId);
   buildPickupsForLevel(levelId, gameState.arena);
+  buildEnemySpawnEventsForLevel(levelId);
   if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
+  if (dom.enemyWarning) dom.enemyWarning.classList.add("is-hidden");
   GameState.enter(GameStateEnum.PLAYING);
   const suffix = isTutorialLevel(levelId) ? " (Training)"
     : isShiftingLevel(levelId) ? " (Shifting Walls)"
@@ -2998,6 +3611,7 @@ function resetWorldForLevel(levelId) {
   gameState.safePads = [];
   gameState.healthPacks = [];
   gameState.rotators = [];
+  gameState.enemies = [];
   gameState.safePadActiveTimer = 0;
   gameState.lastFloorHazardTick = 0;
   gameState.lastSpikeTick = 0;
@@ -3079,9 +3693,7 @@ function triggerLevelComplete() {
   if (LEVELS.find((l) => l.id === nextId)) appState.unlockedLevelIds.add(nextId);
   const health = Math.max(0, Math.round(tracker.health));
 
-  // If ultimate is the last playable level in the real game (id 5 of 5), go straight to victory
   if (isL5) {
-    // Trigger victory directly
     triggerVictory();
     return;
   }
@@ -3093,7 +3705,7 @@ function triggerLevelComplete() {
     const level = LEVELS.find((l) => l.id === levelId);
     if (isTut) dom.levelCompleteSubtitle.textContent = "You mastered the shrinking mechanic. The arena awaits!";
     else if (isL2) dom.levelCompleteSubtitle.textContent = "You threaded the shifting walls. The arena tightens!";
-    else if (isL3) dom.levelCompleteSubtitle.textContent = "You survived the Hazard Zone. Incredible!";
+    else if (isL3) dom.levelCompleteSubtitle.textContent = "You survived the Hazard Zone. Enemies included!";
     else if (isL4) dom.levelCompleteSubtitle.textContent = "You conquered the Survival Challenge! Health packs collected: " + tracker.healthPacksCollected;
     else dom.levelCompleteSubtitle.textContent = level ? "Level " + level.id + " — " + level.name + " cleared!" : "Level cleared!";
   }
@@ -3129,7 +3741,7 @@ function triggerVictory() {
   if (dom.victoryLevels) dom.victoryLevels.textContent = tracker.levelsCompleted + "/5";
   if (dom.victoryNewRecord) dom.victoryNewRecord.classList.toggle("is-hidden", !result.isNewRecord);
   if (dom.victorySubtitle) {
-    dom.victorySubtitle.textContent = "You are the ARENA MASTER! All 5 arenas conquered.";
+    dom.victorySubtitle.textContent = "You are the ARENA MASTER! All 5 arenas conquered, including enemies.";
   }
   refreshMenuHighscore();
   GameState.enter(GameStateEnum.VICTORY);
@@ -3138,10 +3750,6 @@ function triggerVictory() {
   playVictorySound();
   spawnVictoryParticles();
 }
-
-/* ==========================================================================
-   PHASE 12: VICTORY PARTICLES
-   ========================================================================== */
 
 function spawnVictoryParticles() {
   if (!dom.victoryParticles) return;
@@ -3322,9 +3930,9 @@ function renderLevelGrid() {
     let tag = "";
     if (level.isTutorial) tag = " • Tutorial";
     else if (level.isShifting) tag = " • Moving walls";
-    else if (level.isHazardZone) tag = " • Hazards";
-    else if (level.isSurvival) tag = " • Survival";
-    else if (level.isUltimate) tag = " • FINAL";
+    else if (level.isHazardZone) tag = " • Hazards + Enemies";
+    else if (level.isSurvival) tag = " • Survival + Enemies";
+    else if (level.isUltimate) tag = " • FINAL + Enemies";
     meta.textContent = level.timeLimitSeconds + "s" + tag;
 
     card.appendChild(num); card.appendChild(name); card.appendChild(meta);
@@ -3541,6 +4149,7 @@ function cacheDom() {
   dom.damageFlash = document.getElementById("damageFlash");
   dom.dangerBanner = document.getElementById("dangerBanner");
   dom.finalSurgeBanner = document.getElementById("finalSurgeBanner");
+  dom.enemyWarning = document.getElementById("enemyWarning");
   dom.menuHighscoreValue = document.getElementById("menuHighscoreValue");
   dom.levelGrid = document.getElementById("levelGrid");
   dom.leaderboardList = document.getElementById("leaderboardList");
@@ -3783,6 +4392,7 @@ function gameLoop(timestamp) {
     updateMovingWalls(deltaTimeSeconds);
     updateLasers(deltaTimeSeconds);
     updateRotators(deltaTimeSeconds);
+    updateEnemies(deltaTimeSeconds);
     recomputeTracker();
     renderHud();
   }
@@ -3841,11 +4451,14 @@ function initializeGameState() {
   gameState.safePads = [];
   gameState.healthPacks = [];
   gameState.rotators = [];
+  gameState.enemies = [];
   gameState.pickups = [];
+  gameState.enemySpawnEvents = [];
   buildObstaclesForLevel(tracker.currentLevel, arena);
   buildMovingWallsForLevel(tracker.currentLevel, arena);
   buildRotatorsForLevel(tracker.currentLevel, arena);
   buildHazardZoneForLevel(tracker.currentLevel, arena);
+  buildEnemySpawnEventsForLevel(tracker.currentLevel);
   resetTrackerForSession();
   resetTrackerForLevel(tracker.currentLevel);
 }

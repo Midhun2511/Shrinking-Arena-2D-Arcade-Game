@@ -1219,3 +1219,40 @@ body {
     transition-duration: 0.01ms !important;
   }
 }
+/* ==========================================================================
+   PHASE 13: ENEMY INDICATORS
+   ========================================================================== */
+
+.enemy-warning {
+  position: absolute;
+  top: 108px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px;
+  background: linear-gradient(135deg, rgba(168, 85, 247, 0.92), rgba(139, 92, 246, 0.88));
+  border: 1px solid rgba(216, 180, 254, 0.75);
+  border-radius: 8px;
+  color: #fff;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  box-shadow: 0 0 20px rgba(168, 85, 247, 0.6);
+  z-index: 7;
+  pointer-events: none;
+  animation: enemyWarnPulse 0.7s ease-in-out infinite alternate;
+  transition: opacity 0.3s ease, visibility 0.3s ease;
+}
+
+.enemy-warning.is-hidden { opacity: 0; visibility: hidden; }
+
+@keyframes enemyWarnPulse {
+  from { box-shadow: 0 0 12px rgba(168, 85, 247, 0.4); transform: translateX(-50%) scale(1); }
+  to   { box-shadow: 0 0 28px rgba(168, 85, 247, 0.9); transform: translateX(-50%) scale(1.03); }
+}
+
+.enemy-warning-icon { font-size: 0.9rem; }
