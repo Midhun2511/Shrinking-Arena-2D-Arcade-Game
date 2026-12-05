@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shrinking Arena — Phase 5: Sprite Collision Detection
+   Shrinking Arena — Phase 6: HUD & Game State Tracking
    ========================================================================== */
 
 *,
@@ -28,6 +28,10 @@
   --health: #34d399;
   --health-mid: #fbbf24;
   --health-low: #ef4444;
+  --success: #34d399;
+  --success-glow: rgba(52, 211, 153, 0.5);
+  --victory: #fbbf24;
+  --victory-glow: rgba(251, 191, 36, 0.5);
   --menu-bg: rgba(5, 8, 17, 0.92);
   --btn-bg: rgba(30, 41, 59, 0.7);
   --btn-hover: rgba(56, 189, 248, 0.15);
@@ -181,6 +185,23 @@ body {
   box-shadow:
     0 20px 60px rgba(0, 0, 0, 0.8),
     0 0 60px rgba(239, 68, 68, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+/* PHASE 6: success / victory panels */
+.menu-panel--success {
+  border-color: rgba(52, 211, 153, 0.45);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.8),
+    0 0 60px rgba(52, 211, 153, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+.menu-panel--victory {
+  border-color: rgba(251, 191, 36, 0.5);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.85),
+    0 0 80px rgba(251, 191, 36, 0.22),
     inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
 
@@ -346,6 +367,22 @@ body {
   text-shadow: 0 0 22px var(--danger-glow);
 }
 
+.screen-title--success {
+  color: var(--success);
+  text-shadow: 0 0 22px var(--success-glow);
+}
+
+.screen-title--victory {
+  color: var(--victory);
+  text-shadow: 0 0 26px var(--victory-glow);
+  animation: victoryGlow 2s ease-in-out infinite;
+}
+
+@keyframes victoryGlow {
+  0%, 100% { text-shadow: 0 0 20px var(--victory-glow); }
+  50% { text-shadow: 0 0 40px var(--victory-glow), 0 0 80px rgba(251, 191, 36, 0.3); }
+}
+
 .screen-subtitle {
   margin-top: -10px;
   font-family: "Cascadia Mono", "Consolas", monospace;
@@ -388,6 +425,16 @@ body {
   border-radius: 8px;
 }
 
+.stat-block--success {
+  border-color: rgba(52, 211, 153, 0.3);
+  background: rgba(6, 78, 59, 0.22);
+}
+
+.stat-block--victory {
+  border-color: rgba(251, 191, 36, 0.35);
+  background: rgba(120, 53, 15, 0.2);
+}
+
 .stat-label {
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 0.55rem;
@@ -401,6 +448,60 @@ body {
   font-size: 0.95rem;
   font-weight: 700;
   color: var(--accent-cyan);
+}
+
+.stat-block--success .stat-value { color: var(--success); }
+.stat-block--victory .stat-value { color: var(--victory); }
+
+/* PHASE 6: bonus row */
+.bonus-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  padding: 10px 14px;
+  background: rgba(52, 211, 153, 0.08);
+  border: 1px solid rgba(52, 211, 153, 0.3);
+  border-radius: 8px;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.78rem;
+  color: var(--text-primary);
+}
+
+.bonus-label { color: var(--text-muted); letter-spacing: 0.08em; }
+.bonus-value { color: var(--success); font-weight: 700; }
+
+/* PHASE 6: victory score */
+.victory-score-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 14px 0;
+}
+
+.victory-score-label {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.66rem;
+  letter-spacing: 0.28em;
+  color: var(--text-muted);
+}
+
+.victory-score {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: clamp(2rem, 6vw, 3rem);
+  font-weight: 900;
+  background: linear-gradient(180deg, #fef3c7, #fbbf24, #f59e0b);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 0 22px rgba(251, 191, 36, 0.55));
+  animation: victoryScorePulse 2s ease-in-out infinite;
+}
+
+@keyframes victoryScorePulse {
+  0%, 100% { filter: drop-shadow(0 0 14px rgba(251, 191, 36, 0.45)); }
+  50% { filter: drop-shadow(0 0 28px rgba(251, 191, 36, 0.85)); }
 }
 
 /* LEVELS */
@@ -627,7 +728,10 @@ body {
 
 .toggle-switch[aria-pressed="true"] .toggle-knob { transform: translateX(21px); }
 
-/* GAME HUD */
+/* ==========================================================================
+   PHASE 6: HUD (rewritten for centralized state)
+   ========================================================================== */
+
 .game-hud {
   position: absolute;
   top: 10px;
@@ -635,41 +739,37 @@ body {
   right: 10px;
   z-index: 5;
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  gap: 8px;
   pointer-events: none;
   transition: opacity 0.3s ease, visibility 0.3s ease;
-  flex-wrap: wrap;
 }
 
 .game-hud.is-hidden { opacity: 0; visibility: hidden; }
+
+.hud-row {
+  display: flex;
+  align-items: stretch;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-row--bars {
+  align-items: flex-start;
+  gap: 12px;
+}
 
 .hud-item {
   display: flex;
   flex-direction: column;
   gap: 1px;
   padding: 5px 12px;
-  background: rgba(5, 8, 17, 0.7);
+  background: rgba(5, 8, 17, 0.78);
   border: 1px solid rgba(56, 189, 248, 0.3);
   border-radius: 6px;
   backdrop-filter: blur(6px);
-}
-
-.hud-item--arena.is-critical {
-  border-color: var(--danger);
-  animation: arenaCritical 0.8s ease-in-out infinite;
-}
-
-@keyframes arenaCritical {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
-  50% { box-shadow: 0 0 16px 2px rgba(239, 68, 68, 0.6); }
-}
-
-/* Phase 5: health HUD color feedback */
-.hud-item--health.is-mid { border-color: var(--health-mid); }
-.hud-item--health.is-low {
-  border-color: var(--health-low);
-  animation: arenaCritical 0.6s ease-in-out infinite;
+  min-width: 62px;
+  transition: border-color 0.25s ease, box-shadow 0.25s ease;
 }
 
 .hud-label {
@@ -684,25 +784,65 @@ body {
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--accent-cyan);
+  transition: color 0.2s ease, transform 0.2s ease;
 }
 
-.hud-item--arena.is-critical .hud-value { color: var(--danger); }
+/* PHASE 6: score pop animation */
+.hud-item--score.is-popping {
+  border-color: var(--accent-cyan);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.55);
+}
+.hud-item--score.is-popping .hud-value {
+  transform: scale(1.18);
+  color: #7dd3fc;
+}
+
+/* Timer states */
+.hud-item--timer.is-warning {
+  border-color: var(--warning);
+}
+.hud-item--timer.is-warning .hud-value { color: var(--warning); }
+
+.hud-item--timer.is-critical {
+  border-color: var(--danger);
+  animation: arenaCritical 0.8s ease-in-out infinite;
+}
+.hud-item--timer.is-critical .hud-value { color: var(--danger); }
+
+/* Level tier coloring */
+.hud-item--level.is-high {
+  border-color: var(--victory);
+}
+.hud-item--level.is-high .hud-value { color: var(--victory); }
+
+/* Health HUD */
+.hud-item--health.is-mid { border-color: var(--health-mid); }
 .hud-item--health.is-mid .hud-value { color: var(--health-mid); }
+.hud-item--health.is-low {
+  border-color: var(--health-low);
+  animation: arenaCritical 0.6s ease-in-out infinite;
+}
 .hud-item--health.is-low .hud-value { color: var(--health-low); }
+
+@keyframes arenaCritical {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+  50% { box-shadow: 0 0 16px 2px rgba(239, 68, 68, 0.6); }
+}
 
 .hud-pause-btn {
   margin-left: auto;
   width: 36px;
-  height: 36px;
+  min-height: 36px;
   font-size: 0.75rem;
   color: var(--text-primary);
-  background: rgba(5, 8, 17, 0.7);
+  background: rgba(5, 8, 17, 0.78);
   border: 1px solid rgba(56, 189, 248, 0.3);
   border-radius: 6px;
   cursor: pointer;
   pointer-events: auto;
   transition: all 0.18s ease;
   backdrop-filter: blur(6px);
+  align-self: stretch;
 }
 
 .hud-pause-btn:hover,
@@ -712,50 +852,96 @@ body {
   outline: none;
 }
 
-/* PHASE 5: Health bar */
-.health-bar {
-  position: absolute;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 5;
-  width: min(70%, 460px);
-  height: 10px;
-  background: rgba(5, 8, 17, 0.8);
-  border: 1px solid rgba(52, 211, 153, 0.4);
+/* PHASE 6: bar blocks */
+.hud-bar-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  flex: 1 1 0;
+  min-width: 140px;
+  padding: 6px 10px;
+  background: rgba(5, 8, 17, 0.78);
+  border: 1px solid rgba(56, 189, 248, 0.22);
   border-radius: 6px;
-  overflow: hidden;
   backdrop-filter: blur(6px);
-  transition: opacity 0.3s ease, visibility 0.3s ease;
 }
 
-.health-bar.is-hidden { opacity: 0; visibility: hidden; }
+.hud-bar-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
 
-.health-fill {
+.hud-bar-label {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.55rem;
+  letter-spacing: 0.14em;
+  color: var(--text-muted);
+}
+
+.hud-bar-value {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-cyan);
+}
+
+.hud-bar {
+  position: relative;
+  height: 7px;
+  background: rgba(30, 41, 59, 0.85);
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.hud-bar-fill {
   height: 100%;
-  width: 100%;
+  width: 0%;
+  transition: width 0.18s linear, background 0.3s ease;
+  border-radius: 4px;
+}
+
+.hud-bar-fill--survival {
   background: linear-gradient(90deg, #34d399, #22d3ee);
-  transition: width 0.2s ease, background 0.3s ease;
-  box-shadow: 0 0 12px rgba(52, 211, 153, 0.5);
+  box-shadow: 0 0 10px rgba(52, 211, 153, 0.55);
 }
 
-.health-fill.is-mid {
+.hud-bar-fill--survival.is-warning {
   background: linear-gradient(90deg, #fbbf24, #f59e0b);
-  box-shadow: 0 0 12px rgba(251, 191, 36, 0.5);
+  box-shadow: 0 0 10px rgba(251, 191, 36, 0.55);
 }
 
-.health-fill.is-low {
+.hud-bar-fill--survival.is-critical {
   background: linear-gradient(90deg, #ef4444, #dc2626);
-  box-shadow: 0 0 16px rgba(239, 68, 68, 0.7);
-  animation: healthPulse 0.6s ease-in-out infinite;
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.7);
+  animation: healthPulse 0.55s ease-in-out infinite;
 }
+
+/* Shrink bar grows from left (red filling) */
+.hud-bar-fill--shrink {
+  background: linear-gradient(90deg, #38bdf8, #f97316, #ef4444);
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.4);
+}
+
+.hud-survival-status {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.62rem;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  margin-top: 1px;
+}
+
+.hud-survival-status.is-safe { color: var(--health); }
+.hud-survival-status.is-warning { color: var(--warning); }
+.hud-survival-status.is-critical { color: var(--danger); }
+.hud-survival-status.is-dead { color: var(--danger); font-weight: 700; }
 
 @keyframes healthPulse {
   0%, 100% { opacity: 1; }
-  50% { opacity: 0.65; }
+  50% { opacity: 0.6; }
 }
 
-/* PHASE 5: Damage flash overlay */
+/* PHASE 5 preserved: damage flash */
 .damage-flash {
   position: absolute;
   inset: 0;
@@ -771,10 +957,10 @@ body {
   transition: opacity 0.06s ease-in;
 }
 
-/* Danger warning banner */
+/* PHASE 4 preserved: danger banner */
 .danger-banner {
   position: absolute;
-  top: 70px;
+  top: 120px;
   left: 50%;
   transform: translateX(-50%);
   z-index: 6;
@@ -814,18 +1000,24 @@ body {
 .danger-banner-icon { font-size: 0.9rem; }
 
 /* Responsive */
+@media (max-width: 700px) {
+  .hud-row { gap: 5px; }
+  .hud-item { min-width: 50px; padding: 4px 8px; }
+  .hud-value { font-size: 0.7rem; }
+  .hud-label { font-size: 0.48rem; }
+  .hud-bar-block { padding: 5px 8px; min-width: 110px; }
+  .hud-bar-value { font-size: 0.62rem; }
+  .hud-survival-status { font-size: 0.55rem; }
+  .danger-banner { top: 130px; font-size: 0.62rem; padding: 6px 12px; }
+}
+
 @media (max-width: 640px) {
   .menu-panel { padding: 20px 18px; gap: 14px; }
   .menu-logo { letter-spacing: 0.1em; }
   .level-grid { grid-template-columns: repeat(2, 1fr); }
   .key-badge { min-width: 60px; font-size: 0.6rem; }
   .info-text { font-size: 0.72rem; }
-  .game-hud { gap: 6px; }
-  .hud-item { padding: 4px 8px; }
-  .hud-value { font-size: 0.72rem; }
   .gameover-stats { grid-template-columns: 1fr; }
-  .danger-banner { font-size: 0.62rem; padding: 6px 12px; top: 60px; }
-  .health-bar { width: 80%; height: 8px; }
 }
 
 @media (max-height: 560px) {

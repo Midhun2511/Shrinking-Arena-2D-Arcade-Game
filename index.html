@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 5</title>
+  <title>Shrinking Arena — Phase 6</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -61,7 +61,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v5.0</span>
+              <span class="menu-version">v6.0</span>
             </div>
           </div>
         </div>
@@ -108,10 +108,10 @@
               </div>
             </div>
             <div class="info-tip">
-              <strong>Goal:</strong> The arena shrinks continuously. Avoid the deadly red danger zone, dodge or smash obstacles, and don't touch the orange hazard tiles — they damage you.
+              <strong>Goal:</strong> Survive the full countdown before the arena collapses completely. Survive each level's time limit to advance. The red danger zone is deadly, orange hazards damage you, and grey obstacles block your path.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Warning:</strong> Watch for red flashes before the arena accelerates. Obstacles block movement — you must navigate around them!
+              <strong>Warning:</strong> Watch the survival bar — once the arena is fully collapsed you have only seconds left. Complete the level before the timer expires!
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -219,7 +219,6 @@
                 </button>
               </div>
 
-              <!-- PHASE 5: Collision debug overlay -->
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Collision Debug</span>
@@ -260,6 +259,46 @@
           </div>
         </div>
 
+        <!-- ============ LEVEL COMPLETE (Phase 6) ============ -->
+        <div id="screen-levelcomplete" class="menu-screen" data-screen="levelcomplete">
+          <div class="menu-panel menu-panel--success">
+            <h2 class="screen-title screen-title--success">Level Complete</h2>
+            <p class="gameover-reason" id="levelCompleteSubtitle">You survived the collapse!</p>
+            <div class="gameover-stats">
+              <div class="stat-block stat-block--success">
+                <span class="stat-label">SCORE</span>
+                <span class="stat-value" id="levelCompleteScore">0</span>
+              </div>
+              <div class="stat-block stat-block--success">
+                <span class="stat-label">TIME</span>
+                <span class="stat-value" id="levelCompleteTime">0.0s</span>
+              </div>
+              <div class="stat-block stat-block--success">
+                <span class="stat-label">HEALTH</span>
+                <span class="stat-value" id="levelCompleteHealth">100</span>
+              </div>
+            </div>
+            <div class="bonus-row" id="bonusRow">
+              <span class="bonus-label">Survival Bonus</span>
+              <span class="bonus-value" id="bonusValue">+0</span>
+            </div>
+            <nav class="menu-nav" aria-label="Level complete menu">
+              <button class="menu-btn menu-btn--primary" data-action="nextlevel" data-nav>
+                <span class="menu-btn-icon">▶</span>
+                <span class="menu-btn-label">Next Level</span>
+              </button>
+              <button class="menu-btn" data-action="restart" data-nav>
+                <span class="menu-btn-icon">↻</span>
+                <span class="menu-btn-label">Replay</span>
+              </button>
+              <button class="menu-btn" data-action="mainmenu" data-nav>
+                <span class="menu-btn-icon">⌂</span>
+                <span class="menu-btn-label">Main Menu</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+
         <!-- ============ GAME OVER ============ -->
         <div id="screen-gameover" class="menu-screen" data-screen="gameover">
           <div class="menu-panel menu-panel--gameover">
@@ -267,16 +306,16 @@
             <p class="gameover-reason" id="gameoverReason">You were caught in the danger zone.</p>
             <div class="gameover-stats">
               <div class="stat-block">
-                <span class="stat-label">TIME SURVIVED</span>
+                <span class="stat-label">SCORE</span>
+                <span class="stat-value" id="gameoverScore">0</span>
+              </div>
+              <div class="stat-block">
+                <span class="stat-label">TIME</span>
                 <span class="stat-value" id="gameoverTime">0.0s</span>
               </div>
               <div class="stat-block">
                 <span class="stat-label">LEVEL</span>
                 <span class="stat-value" id="gameoverLevel">1</span>
-              </div>
-              <div class="stat-block">
-                <span class="stat-label">ARENA SIZE</span>
-                <span class="stat-value" id="gameoverSize">0×0</span>
               </div>
             </div>
             <nav class="menu-nav" aria-label="Game over menu">
@@ -291,47 +330,109 @@
             </nav>
           </div>
         </div>
+
+        <!-- ============ VICTORY (Phase 6) ============ -->
+        <div id="screen-victory" class="menu-screen" data-screen="victory">
+          <div class="menu-panel menu-panel--victory">
+            <h2 class="screen-title screen-title--victory">Victory</h2>
+            <p class="gameover-reason">You mastered all arenas!</p>
+            <div class="victory-score-wrap">
+              <span class="victory-score-label">FINAL SCORE</span>
+              <span class="victory-score" id="victoryScore">0</span>
+            </div>
+            <div class="gameover-stats">
+              <div class="stat-block stat-block--victory">
+                <span class="stat-label">TOTAL TIME</span>
+                <span class="stat-value" id="victoryTime">0.0s</span>
+              </div>
+              <div class="stat-block stat-block--victory">
+                <span class="stat-label">HEALTH LEFT</span>
+                <span class="stat-value" id="victoryHealth">100</span>
+              </div>
+              <div class="stat-block stat-block--victory">
+                <span class="stat-label">LEVELS</span>
+                <span class="stat-value" id="victoryLevels">6/6</span>
+              </div>
+            </div>
+            <nav class="menu-nav" aria-label="Victory menu">
+              <button class="menu-btn menu-btn--primary" data-action="restart" data-nav>
+                <span class="menu-btn-icon">↻</span>
+                <span class="menu-btn-label">Play Again</span>
+              </button>
+              <button class="menu-btn" data-action="mainmenu" data-nav>
+                <span class="menu-btn-icon">⌂</span>
+                <span class="menu-btn-label">Main Menu</span>
+              </button>
+            </nav>
+          </div>
+        </div>
       </div>
       <!-- ==================== /MENU OVERLAY ==================== -->
 
-      <!-- HUD -->
+      <!-- ============================================================= -->
+      <!-- PHASE 6: HUD — fully centralized game-state readouts          -->
+      <!-- ============================================================= -->
       <div id="gameHud" class="game-hud is-hidden">
-        <div class="hud-item">
-          <span class="hud-label">LEVEL</span>
-          <span id="hudLevel" class="hud-value">1</span>
+        <!-- Row 1: primary stats -->
+        <div class="hud-row">
+          <div class="hud-item hud-item--level" id="hudLevelItem">
+            <span class="hud-label">LEVEL</span>
+            <span id="hudLevel" class="hud-value">1</span>
+          </div>
+
+          <div class="hud-item hud-item--score" id="hudScoreItem">
+            <span class="hud-label">SCORE</span>
+            <span id="hudScore" class="hud-value">0</span>
+          </div>
+
+          <div class="hud-item hud-item--timer" id="hudTimerItem">
+            <span class="hud-label">TIME LEFT</span>
+            <span id="hudTimer" class="hud-value">0.0s</span>
+          </div>
+
+          <div class="hud-item hud-item--health" id="hudHealthItem">
+            <span class="hud-label">HEALTH</span>
+            <span id="hudHealth" class="hud-value">100</span>
+          </div>
+
+          <div class="hud-item hud-item--fps" id="hudFpsItem">
+            <span class="hud-label">FPS</span>
+            <span id="hudFps" class="hud-value">60</span>
+          </div>
+
+          <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
         </div>
-        <div class="hud-item">
-          <span class="hud-label">TIME</span>
-          <span id="hudTime" class="hud-value">0.0s</span>
+
+        <!-- Row 2: survival + shrink progress -->
+        <div class="hud-row hud-row--bars">
+          <div class="hud-bar-block">
+            <div class="hud-bar-head">
+              <span class="hud-bar-label">SURVIVAL</span>
+              <span id="hudSurvivalPct" class="hud-bar-value">0%</span>
+            </div>
+            <div class="hud-bar hud-bar--survival">
+              <div id="hudSurvivalFill" class="hud-bar-fill hud-bar-fill--survival"></div>
+            </div>
+            <span id="hudSurvivalStatus" class="hud-survival-status">Standby</span>
+          </div>
+
+          <div class="hud-bar-block">
+            <div class="hud-bar-head">
+              <span class="hud-bar-label">ARENA COLLAPSE</span>
+              <span id="hudShrinkPct" class="hud-bar-value">0%</span>
+            </div>
+            <div class="hud-bar hud-bar--shrink">
+              <div id="hudShrinkFill" class="hud-bar-fill hud-bar-fill--shrink"></div>
+            </div>
+            <span id="hudArenaSize" class="hud-survival-status">680 × 440</span>
+          </div>
         </div>
-        <div class="hud-item hud-item--arena">
-          <span class="hud-label">ARENA</span>
-          <span id="hudArenaSize" class="hud-value">680 × 440</span>
-        </div>
-        <div class="hud-item hud-item--health">
-          <span class="hud-label">HEALTH</span>
-          <span id="hudHealth" class="hud-value">100</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">FPS</span>
-          <span id="hudFps" class="hud-value">60</span>
-        </div>
-        <div class="hud-item">
-          <span class="hud-label">SPEED</span>
-          <span id="hudSpeed" class="hud-value">230</span>
-        </div>
-        <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
       </div>
 
-      <!-- Health bar (Phase 5) -->
-      <div id="healthBar" class="health-bar is-hidden">
-        <div id="healthFill" class="health-fill"></div>
-      </div>
-
-      <!-- Damage vignette flash (Phase 5) -->
+      <!-- Phase 5 damage flash overlay preserved -->
       <div id="damageFlash" class="damage-flash"></div>
 
-      <!-- Danger warning banner -->
+      <!-- Phase 4 danger banner preserved -->
       <div id="dangerBanner" class="danger-banner is-hidden" aria-live="polite">
         <span class="danger-banner-icon">⚠</span>
         <span class="danger-banner-text">DANGER — ARENA SPEEDING UP</span>
