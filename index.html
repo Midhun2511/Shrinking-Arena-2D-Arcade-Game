@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 3</title>
+  <title>Shrinking Arena — Phase 4</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -61,7 +61,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v3.0</span>
+              <span class="menu-version">v4.0</span>
             </div>
           </div>
         </div>
@@ -108,7 +108,10 @@
               </div>
             </div>
             <div class="info-tip">
-              <strong>Goal:</strong> The arena shrinks over time. Stay inside the walls and survive as long as you can!
+              <strong>Goal:</strong> The arena shrinks continuously from all four sides. Stay inside the blue safe zone! The red danger zone is deadly — if your player touches it, it's game over.
+            </div>
+            <div class="info-tip info-tip--warning">
+              <strong>Warning:</strong> Watch for red flashes before the arena accelerates. Use the space you have wisely!
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -152,7 +155,6 @@
                 </button>
               </div>
 
-              <!-- PHASE 3: Movement speed slider -->
               <div class="setting-row setting-row--column">
                 <div class="setting-label setting-label--full">
                   <span class="setting-name">Movement Speed</span>
@@ -175,13 +177,46 @@
                 </div>
               </div>
 
-              <!-- PHASE 3: Player animation toggle -->
               <div class="setting-row">
                 <div class="setting-label">
                   <span class="setting-name">Player Animation</span>
                   <span class="setting-desc">Thruster pulse &amp; rotation effects</span>
                 </div>
                 <button id="animToggleSettings" class="toggle-switch" data-action="anim" aria-pressed="true">
+                  <span class="toggle-knob"></span>
+                </button>
+              </div>
+
+              <!-- PHASE 4: Arena shrink speed -->
+              <div class="setting-row setting-row--column">
+                <div class="setting-label setting-label--full">
+                  <span class="setting-name">Arena Shrink Speed</span>
+                  <span id="shrinkValueLabel" class="setting-desc">8 px/s per side</span>
+                </div>
+                <input
+                  id="shrinkSlider"
+                  class="speed-slider shrink-slider"
+                  type="range"
+                  min="2"
+                  max="24"
+                  step="1"
+                  value="8"
+                  aria-label="Arena shrink speed"
+                />
+                <div class="speed-marks">
+                  <span>Gentle</span>
+                  <span>Normal</span>
+                  <span>Brutal</span>
+                </div>
+              </div>
+
+              <!-- PHASE 4: Shrink warnings toggle -->
+              <div class="setting-row">
+                <div class="setting-label">
+                  <span class="setting-name">Shrink Warnings</span>
+                  <span class="setting-desc">Flash red before speed increases</span>
+                </div>
+                <button id="warnToggleSettings" class="toggle-switch" data-action="warn" aria-pressed="true">
                   <span class="toggle-knob"></span>
                 </button>
               </div>
@@ -215,6 +250,38 @@
             </nav>
           </div>
         </div>
+
+        <!-- ============ GAME OVER (Phase 4) ============ -->
+        <div id="screen-gameover" class="menu-screen" data-screen="gameover">
+          <div class="menu-panel menu-panel--gameover">
+            <h2 class="screen-title screen-title--danger">Game Over</h2>
+            <p class="gameover-reason" id="gameoverReason">You were caught in the danger zone.</p>
+            <div class="gameover-stats">
+              <div class="stat-block">
+                <span class="stat-label">TIME SURVIVED</span>
+                <span class="stat-value" id="gameoverTime">0.0s</span>
+              </div>
+              <div class="stat-block">
+                <span class="stat-label">LEVEL</span>
+                <span class="stat-value" id="gameoverLevel">1</span>
+              </div>
+              <div class="stat-block">
+                <span class="stat-label">ARENA SIZE</span>
+                <span class="stat-value" id="gameoverSize">0×0</span>
+              </div>
+            </div>
+            <nav class="menu-nav" aria-label="Game over menu">
+              <button class="menu-btn menu-btn--primary" data-action="restart" data-nav>
+                <span class="menu-btn-icon">↻</span>
+                <span class="menu-btn-label">Try Again</span>
+              </button>
+              <button class="menu-btn" data-action="mainmenu" data-nav>
+                <span class="menu-btn-icon">⌂</span>
+                <span class="menu-btn-label">Main Menu</span>
+              </button>
+            </nav>
+          </div>
+        </div>
       </div>
       <!-- ==================== /MENU OVERLAY ==================== -->
 
@@ -228,6 +295,10 @@
           <span class="hud-label">TIME</span>
           <span id="hudTime" class="hud-value">0.0s</span>
         </div>
+        <div class="hud-item hud-item--arena">
+          <span class="hud-label">ARENA</span>
+          <span id="hudArenaSize" class="hud-value">680 × 440</span>
+        </div>
         <div class="hud-item">
           <span class="hud-label">FPS</span>
           <span id="hudFps" class="hud-value">60</span>
@@ -237,6 +308,12 @@
           <span id="hudSpeed" class="hud-value">230</span>
         </div>
         <button id="pauseBtn" class="hud-pause-btn" aria-label="Pause game">❚❚</button>
+      </div>
+
+      <!-- Danger warning banner (Phase 4) -->
+      <div id="dangerBanner" class="danger-banner is-hidden" aria-live="polite">
+        <span class="danger-banner-icon">⚠</span>
+        <span class="danger-banner-text">DANGER — ARENA SPEEDING UP</span>
       </div>
     </section>
   </main>

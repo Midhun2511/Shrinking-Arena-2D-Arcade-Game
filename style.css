@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shrinking Arena — Phase 3: Player Character & Movement
+   Shrinking Arena — Phase 4: Shrinking Arena Core Mechanic
    ========================================================================== */
 
 *,
@@ -22,6 +22,9 @@
   --text-muted: #94a3b8;
   --status-ok: #34d399;
   --status-error: #f87171;
+  --danger: #ef4444;
+  --danger-glow: rgba(239, 68, 68, 0.5);
+  --warning: #fbbf24;
   --menu-bg: rgba(5, 8, 17, 0.92);
   --btn-bg: rgba(30, 41, 59, 0.7);
   --btn-hover: rgba(56, 189, 248, 0.15);
@@ -169,6 +172,14 @@ body {
 }
 
 .menu-panel--wide { max-width: 560px; }
+
+.menu-panel--gameover {
+  border-color: rgba(239, 68, 68, 0.45);
+  box-shadow:
+    0 20px 60px rgba(0, 0, 0, 0.8),
+    0 0 60px rgba(239, 68, 68, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
 
 .menu-logo-wrap { text-align: center; line-height: 1; }
 
@@ -327,6 +338,11 @@ body {
   text-align: center;
 }
 
+.screen-title--danger {
+  color: var(--danger);
+  text-shadow: 0 0 22px var(--danger-glow);
+}
+
 .screen-subtitle {
   margin-top: -10px;
   font-family: "Cascadia Mono", "Consolas", monospace;
@@ -341,6 +357,48 @@ body {
   justify-content: center;
   width: 100%;
   margin-top: 6px;
+}
+
+/* PHASE 4: GAME OVER screen */
+.gameover-reason {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  text-align: center;
+  line-height: 1.5;
+  margin-top: -6px;
+}
+
+.gameover-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.stat-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  padding: 10px 6px;
+  background: rgba(30, 41, 59, 0.55);
+  border: 1px solid rgba(239, 68, 68, 0.25);
+  border-radius: 8px;
+}
+
+.stat-label {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.55rem;
+  letter-spacing: 0.1em;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.stat-value {
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--accent-cyan);
 }
 
 /* LEVELS */
@@ -436,6 +494,13 @@ body {
 
 .info-tip strong { color: var(--accent-cyan); }
 
+.info-tip--warning {
+  background: rgba(239, 68, 68, 0.08);
+  border-left-color: var(--danger);
+}
+
+.info-tip--warning strong { color: var(--danger); }
+
 /* SETTINGS */
 .settings-list { display: flex; flex-direction: column; gap: 8px; width: 100%; }
 
@@ -467,7 +532,6 @@ body {
 .setting-name { font-size: 0.82rem; font-weight: 600; color: var(--text-primary); }
 .setting-desc { font-size: 0.68rem; color: var(--text-muted); }
 
-/* PHASE 3: Speed slider */
 .speed-slider {
   width: 100%;
   height: 6px;
@@ -477,6 +541,10 @@ body {
   border-radius: 3px;
   outline: none;
   cursor: pointer;
+}
+
+.shrink-slider {
+  background: linear-gradient(90deg, #38bdf8, #f97316);
 }
 
 .speed-slider::-webkit-slider-thumb {
@@ -492,6 +560,11 @@ body {
   transition: transform 0.15s ease;
 }
 
+.shrink-slider::-webkit-slider-thumb {
+  border-color: #f97316;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.7);
+}
+
 .speed-slider::-webkit-slider-thumb:hover { transform: scale(1.15); }
 
 .speed-slider::-moz-range-thumb {
@@ -502,6 +575,11 @@ body {
   border: 2px solid #38bdf8;
   box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
   cursor: pointer;
+}
+
+.shrink-slider::-moz-range-thumb {
+  border-color: #f97316;
+  box-shadow: 0 0 10px rgba(249, 115, 22, 0.7);
 }
 
 .speed-marks {
@@ -575,6 +653,17 @@ body {
   backdrop-filter: blur(6px);
 }
 
+/* Phase 4: arena size HUD pulses red when close to min */
+.hud-item--arena.is-critical {
+  border-color: var(--danger);
+  animation: arenaCritical 0.8s ease-in-out infinite;
+}
+
+@keyframes arenaCritical {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0); }
+  50% { box-shadow: 0 0 16px 2px rgba(239, 68, 68, 0.6); }
+}
+
 .hud-label {
   font-family: "Cascadia Mono", "Consolas", monospace;
   font-size: 0.55rem;
@@ -587,6 +676,10 @@ body {
   font-size: 0.82rem;
   font-weight: 700;
   color: var(--accent-cyan);
+}
+
+.hud-item--arena.is-critical .hud-value {
+  color: var(--danger);
 }
 
 .hud-pause-btn {
@@ -611,6 +704,48 @@ body {
   outline: none;
 }
 
+/* PHASE 4: Danger warning banner */
+.danger-banner {
+  position: absolute;
+  top: 70px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 18px;
+  background: rgba(127, 29, 29, 0.9);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  color: #fee2e2;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  box-shadow: 0 0 30px var(--danger-glow);
+  transition: opacity 0.3s ease, visibility 0.3s ease, transform 0.3s ease;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.danger-banner.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+  transform: translateX(-50%) translateY(-8px);
+}
+
+.danger-banner:not(.is-hidden) {
+  animation: dangerPulse 0.7s ease-in-out infinite;
+}
+
+@keyframes dangerPulse {
+  0%, 100% { box-shadow: 0 0 22px var(--danger-glow); }
+  50% { box-shadow: 0 0 44px var(--danger-glow), 0 0 60px rgba(239, 68, 68, 0.3); }
+}
+
+.danger-banner-icon { font-size: 0.9rem; }
+
 /* Responsive */
 @media (max-width: 640px) {
   .menu-panel { padding: 20px 18px; gap: 14px; }
@@ -621,6 +756,8 @@ body {
   .game-hud { gap: 6px; }
   .hud-item { padding: 4px 8px; }
   .hud-value { font-size: 0.72rem; }
+  .gameover-stats { grid-template-columns: 1fr; }
+  .danger-banner { font-size: 0.62rem; padding: 6px 12px; top: 60px; }
 }
 
 @media (max-height: 560px) {
