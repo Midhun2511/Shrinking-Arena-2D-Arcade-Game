@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Shrinking Arena — Phase 11: Level 4 – Survival Challenge
+   Shrinking Arena — Phase 12: Level 5 – Ultimate Arena
    ========================================================================== */
 
 *,
@@ -52,6 +52,10 @@
   --safe-pad-glow: rgba(16, 185, 129, 0.5);
   --health-pack: #22c55e;
   --health-pack-glow: rgba(34, 197, 94, 0.7);
+  --rotate: #fb7185;
+  --rotate-glow: rgba(251, 113, 133, 0.7);
+  --ultimate: #f43f5e;
+  --ultimate-glow: rgba(244, 63, 94, 0.7);
   --menu-bg: rgba(5, 8, 17, 0.92);
   --btn-bg: rgba(30, 41, 59, 0.7);
   --btn-hover: rgba(56, 189, 248, 0.15);
@@ -480,6 +484,10 @@ body {
 .level-card.is-survival .level-card-number { color: #f43f5e; }
 .level-card.is-survival:hover:not(:disabled) { border-color: #f43f5e; box-shadow: 0 0 16px rgba(244, 63, 94, 0.4); }
 
+.level-card.is-ultimate .level-card-number { color: #fbbf24; }
+.level-card.is-ultimate .level-card-name { color: #fbbf24; text-shadow: 0 0 10px rgba(251, 191, 36, 0.4); }
+.level-card.is-ultimate:hover:not(:disabled) { border-color: #fbbf24; box-shadow: 0 0 20px rgba(251, 191, 36, 0.5); }
+
 .screen-actions {
   display: flex;
   gap: 10px;
@@ -741,6 +749,13 @@ body {
 .hud-item--level.is-hazard .hud-value { color: #fb923c; text-shadow: 0 0 12px rgba(251, 146, 60, 0.6); }
 .hud-item--level.is-survival { border-color: rgba(244, 63, 94, 0.5); box-shadow: 0 0 12px rgba(244, 63, 94, 0.25); }
 .hud-item--level.is-survival .hud-value { color: #f43f5e; text-shadow: 0 0 12px rgba(244, 63, 94, 0.6); }
+.hud-item--level.is-ultimate { border-color: rgba(251, 191, 36, 0.6); box-shadow: 0 0 16px rgba(251, 191, 36, 0.35); }
+.hud-item--level.is-ultimate .hud-value { color: #fbbf24; text-shadow: 0 0 14px rgba(251, 191, 36, 0.7); animation: ultimatePulse 1.2s ease-in-out infinite alternate; }
+
+@keyframes ultimatePulse {
+  from { text-shadow: 0 0 10px rgba(251, 191, 36, 0.5); }
+  to   { text-shadow: 0 0 20px rgba(251, 191, 36, 0.95); }
+}
 
 .hud-item--score.is-popping { border-color: var(--gold); box-shadow: 0 0 18px var(--gold-glow); }
 .hud-item--score.is-popping .hud-value { color: var(--gold); text-shadow: 0 0 14px var(--gold-glow); }
@@ -908,6 +923,50 @@ body {
 .tutorial-text { display: flex; flex-direction: column; gap: 2px; }
 .tutorial-text strong { font-size: 0.86rem; color: var(--tutorial); letter-spacing: 0.03em; }
 .tutorial-text p { font-size: 0.72rem; color: var(--text-muted); line-height: 1.35; }
+
+/* FINAL SURGE BANNER (Phase 12) */
+.final-surge-banner {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%) scale(1);
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 18px 32px;
+  background: linear-gradient(135deg, rgba(239, 68, 68, 0.95), rgba(185, 28, 28, 0.92));
+  border: 2px solid rgba(252, 165, 165, 0.9);
+  border-radius: 14px;
+  color: #fff;
+  font-family: "Cascadia Mono", "Consolas", monospace;
+  font-size: 1.1rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  box-shadow: 0 0 60px rgba(239, 68, 68, 0.9), inset 0 0 30px rgba(255, 255, 255, 0.15);
+  z-index: 12;
+  pointer-events: none;
+  animation: finalSurgePulse 0.4s ease-in-out infinite alternate;
+  transition: opacity 0.25s ease, visibility 0.25s ease;
+}
+
+.final-surge-banner.is-hidden {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.final-surge-icon { font-size: 1.6rem; }
+
+@keyframes finalSurgePulse {
+  from {
+    box-shadow: 0 0 30px rgba(239, 68, 68, 0.6), inset 0 0 20px rgba(255, 255, 255, 0.1);
+    transform: translate(-50%, -50%) scale(1);
+  }
+  to {
+    box-shadow: 0 0 80px rgba(239, 68, 68, 1), inset 0 0 40px rgba(255, 255, 255, 0.25);
+    transform: translate(-50%, -50%) scale(1.05);
+  }
+}
 
 /* DAMAGE FLASH */
 .damage-flash {
@@ -1111,30 +1170,28 @@ body {
   to { text-shadow: 0 0 38px var(--victory-glow), 0 0 70px rgba(251, 191, 36, 0.4); }
 }
 
-/* HEALTH PACK HUD INDICATOR */
-.health-pack-indicator {
+/* VICTORY PARTICLES (Phase 12) */
+.victory-particles {
   position: absolute;
-  top: 70px;
-  right: 16px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: rgba(6, 12, 24, 0.85);
-  border: 1px solid rgba(34, 197, 94, 0.5);
-  border-radius: 8px;
-  color: #22c55e;
-  font-family: "Cascadia Mono", "Consolas", monospace;
-  font-size: 0.72rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  box-shadow: 0 0 18px rgba(34, 197, 94, 0.4);
-  z-index: 7;
+  inset: 0;
   pointer-events: none;
-  transition: opacity 0.3s ease, visibility 0.3s ease;
+  overflow: hidden;
+  border-radius: 14px;
 }
 
-.health-pack-indicator.is-hidden { opacity: 0; visibility: hidden; }
+.victory-particle {
+  position: absolute;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  pointer-events: none;
+  animation: victoryParticleFall linear forwards;
+}
+
+@keyframes victoryParticleFall {
+  0% { transform: translateY(-40px) rotate(0deg); opacity: 1; }
+  100% { transform: translateY(500px) rotate(720deg); opacity: 0; }
+}
 
 /* RESPONSIVE */
 @media (max-width: 640px) {

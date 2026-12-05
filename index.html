@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 11</title>
+  <title>Shrinking Arena — Phase 12</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -63,7 +63,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v11.0</span>
+              <span class="menu-version">v12.0</span>
             </div>
           </div>
         </div>
@@ -130,6 +130,9 @@
             </div>
             <div class="info-tip">
               <strong>Scoring:</strong> Earn +10/s while surviving. Collect <strong>gold orbs</strong> for +50 base, multiplied by your combo (up to ×5). Chain pickups within 2.5s to build a streak. Clear a level for a flat 250 bonus plus health &amp; time rewards.
+            </div>
+            <div class="info-tip info-tip--warning">
+              <strong>Ultimate Arena (Level 5):</strong> The final gauntlet. The arena collapses in <strong>3 dramatic waves</strong> — listen for the warning! Rotating spike bars, paired lasers, moving walls, and toxic floor all strike at once. Only 2 health packs and 2 safe pads. Survive 60 seconds to claim the title of ARENA MASTER.
             </div>
             <div class="info-tip info-tip--warning">
               <strong>Survival Challenge (Level 4):</strong> A compact arena with six moving walls, sweeping lasers, and toxic floor. Grab <strong>green health packs</strong> (+25 HP) before they expire! Safe pads grant protection and regen. The shrink accelerates every 5 seconds — stay mobile!
@@ -349,8 +352,9 @@
         <!-- VICTORY -->
         <div id="screen-victory" class="menu-screen" data-screen="victory">
           <div class="menu-panel menu-panel--victory">
+            <div id="victoryParticles" class="victory-particles" aria-hidden="true"></div>
             <h2 class="screen-title screen-title--victory">Victory</h2>
-            <p class="gameover-reason">You mastered all arenas!</p>
+            <p class="gameover-reason" id="victorySubtitle">You mastered all arenas!</p>
             <div class="victory-score-wrap">
               <span class="victory-score-label">FINAL SCORE</span>
               <span class="victory-score" id="victoryScore">0</span>
@@ -366,7 +370,7 @@
               </div>
               <div class="stat-block stat-block--victory">
                 <span class="stat-label">LEVELS</span>
-                <span class="stat-value" id="victoryLevels">6/6</span>
+                <span class="stat-value" id="victoryLevels">5/5</span>
               </div>
             </div>
             <div class="new-record-banner is-hidden" id="victoryNewRecord">
@@ -459,6 +463,12 @@
           <strong id="tutorialTitle">Welcome to Training!</strong>
           <p id="tutorialHint">Move with W A S D or arrow keys.</p>
         </div>
+      </div>
+
+      <!-- FINAL SURGE BANNER (Phase 12) -->
+      <div id="finalSurgeBanner" class="final-surge-banner is-hidden" aria-live="assertive">
+        <span class="final-surge-icon">💥</span>
+        <span class="final-surge-text">FINAL SURGE — ARENA COLLAPSING</span>
       </div>
 
       <!-- DAMAGE FLASH -->

@@ -1,24 +1,23 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 11: Level 4 – Survival Challenge
+ * Shrinking Arena — Phase 12: Level 5 – Ultimate Arena
  *
- * Phases 1–10 preserved.
+ * Phases 1–11 preserved.
  *
- * Phase 11 additions:
- *  - Level 4 becomes "Survival Challenge":
- *      * COMPACT ARENA: smaller starting size (560×360) forces tight movement.
- *      * SIX MOVING WALLS: 2 horizontal + 2 vertical + 2 diagonal sweepers
- *        at different phases and periods for constant pressure.
- *      * COMPLEX OBSTACLES: L-shaped corner blocks + central pinwheel.
- *      * MULTIPLE DANGER PATTERNS: lasers + floor hazards + moving walls
- *        simultaneously active.
- *      * HEALTH RECOVERY ITEMS: green health packs spawn at fixed safe
- *        locations (+25 HP each) and respawn after being collected.
- *      * FASTER SHRINK: baseRate 14, escalation every 5s (+2), cap 22.
- *      * FASTER COUNTDOWN: 50-second time limit.
- *      * PROGRESSIVE DIFFICULTY: walls speed up over time as shrink stage rises.
- *      * FAIR: 3 safe pads, 0.9s laser charge, health packs refill.
+ * Phase 12 additions:
+ *  - Level 5 becomes "Ultimate Arena" (final level):
+ *      * LARGE STARTING ARENA: 720×480 gives room at the start.
+ *      * STAGED COLLAPSE: three dramatic shrink waves with 3s warnings,
+ *        each shrinking the arena by ~160px instantly.
+ *      * ROTATING OBSTACLES: two rotating spiked bars whose tips are lethal,
+ *        forcing precise timing through their arcs.
+ *      * COMBINED THREATS: 4 moving walls + 2 lasers + 2 floor hazards.
+ *      * LIMITED COLLECTIBLES: only 5 orbs + 2 health packs (up to +30 HP).
+ *      * 60-SECOND FINAL COUNTDOWN.
+ *      * SPECIAL WARNINGS: "FINAL SURGE" banner + red vignette + screen shake.
+ *      * VICTORY SEQUENCE: confetti particle burst + "ARENA MASTER" title.
+ *  - Fairness: 3s collapse warning, 2 safe pads, 1.2s invulnerability after hit.
  */
 
 /* ==========================================================================
@@ -50,6 +49,7 @@ const GAME_CONFIG = Object.freeze({
     survivalPopupInterval: 5, popupLifetimeMs: 1100,
     l2BonusOrbPoints: 90,
     healthPackPoints: 30,
+    ultimateClearBonus: 500,
   }),
   pickups: Object.freeze({ count: 6, size: 14, radius: 7, driftSpeed: 22, respawnOnCollect: false }),
   tutorial: Object.freeze({
@@ -125,11 +125,6 @@ const GAME_CONFIG = Object.freeze({
     safePadRegenPerSecond: 4,
     safePadProtectionSeconds: 1.0,
   }),
-  /**
-   * PHASE 11: Level 4 – Survival Challenge config.
-   * Compact arena, six moving walls, complex obstacles, health packs,
-   * and progressive difficulty.
-   */
   l4: Object.freeze({
     timeLimitSeconds: 50,
     baseShrinkRate: 14,
@@ -144,57 +139,38 @@ const GAME_CONFIG = Object.freeze({
     orbRadius: 8,
     orbDriftSpeed: 32,
     pickupCollectRadiusBonus: 2,
-
     intro: {
       title: "Survival Challenge",
       text: "Compact arena, six moving walls, health packs. Grab green packs (+25 HP) to stay alive!",
       duration: 4.5,
     },
-
-    // Six moving walls: 2 horizontal, 2 vertical, 2 diagonal-ish
     walls: [
-      // Horizontal sweepers
       { id: "L4-H1", axis: "x", offsetY: -70, width: 120, height: 18, amp: 140, period: 3.6, phase: 0.0 },
       { id: "L4-H2", axis: "x", offsetY: 70,  width: 120, height: 18, amp: 140, period: 4.2, phase: Math.PI },
-      // Vertical sweepers
       { id: "L4-V1", axis: "y", offsetX: -160, width: 18, height: 100, amp: 100, period: 3.2, phase: Math.PI / 3 },
       { id: "L4-V2", axis: "y", offsetX: 160,  width: 18, height: 100, amp: 100, period: 3.8, phase: -Math.PI / 4 },
-      // Fast inner sweepers
       { id: "L4-H3", axis: "x", offsetY: 0, width: 90, height: 16, amp: 110, period: 2.8, phase: Math.PI / 2 },
       { id: "L4-V3", axis: "y", offsetX: 0, width: 16, height: 90, amp: 90, period: 3.0, phase: Math.PI },
     ],
-
-    // Complex obstacles: L-shaped corners + central blocks
     obstacles: [
-      // Top-left L
       { offsetX: -240, offsetY: -150, width: 60, height: 30 },
       { offsetX: -240, offsetY: -150, width: 30, height: 80 },
-      // Top-right L
       { offsetX: 180, offsetY: -150, width: 60, height: 30 },
       { offsetX: 210, offsetY: -150, width: 30, height: 80 },
-      // Bottom-left L
       { offsetX: -240, offsetY: 120, width: 60, height: 30 },
       { offsetX: -240, offsetY: 70, width: 30, height: 80 },
-      // Bottom-right L
       { offsetX: 180, offsetY: 120, width: 60, height: 30 },
       { offsetX: 210, offsetY: 70, width: 30, height: 80 },
-      // Central pinwheel
       { offsetX: -15, offsetY: -15, width: 30, height: 30 },
     ],
-
-    // Two lasers with faster charge (0.9s warning)
     lasers: [
       { id: "L4-LASER-V", axis: "x", offsetY: 0, beamThickness: 7, length: 380, from: -200, to: 200, chargeTime: 0.9, activeTime: 0.8, restTime: 1.0, phaseOffset: 0.0, color: "red" },
       { id: "L4-LASER-H", axis: "y", offsetX: 0, beamThickness: 7, length: 540, from: -180, to: 180, chargeTime: 0.9, activeTime: 0.8, restTime: 1.0, phaseOffset: 2.0, color: "red" },
     ],
-
-    // Floor hazards
     floorHazards: [
       { offsetX: -120, offsetY: 30,  radius: 45, dps: 16, color: "toxic" },
       { offsetX: 120,  offsetY: -30, radius: 45, dps: 16, color: "toxic" },
     ],
-
-    // 3 safe pads (fewer than L3 to increase pressure)
     safePads: [
       { offsetX: -210, offsetY: 0,   radius: 32 },
       { offsetX: 210,  offsetY: 0,   radius: 32 },
@@ -202,16 +178,101 @@ const GAME_CONFIG = Object.freeze({
     ],
     safePadRegenPerSecond: 3,
     safePadProtectionSeconds: 1.0,
-
-    // Health packs: fixed spawn positions, respawn after 8s
     healthPacks: [
       { offsetX: -210, offsetY: -110, healAmount: 25, respawnSeconds: 8 },
       { offsetX: 210,  offsetY: 110,  healAmount: 25, respawnSeconds: 8 },
     ],
     healthPackRadius: 12,
-
-    // Progressive difficulty: walls speed up as shrink stage rises
     wallSpeedMultiplierPerStage: 0.12,
+  }),
+  /**
+   * PHASE 12: Level 5 – Ultimate Arena config.
+   * Large start, staged collapse, rotating obstacles, combined threats.
+   */
+  l5: Object.freeze({
+    timeLimitSeconds: 60,
+    arenaStartWidth: 720,
+    arenaStartHeight: 480,
+    minWidth: 240,
+    minHeight: 170,
+    orbCount: 5,
+    orbRadius: 9,
+    orbDriftSpeed: 34,
+    pickupCollectRadiusBonus: 2,
+    intro: {
+      title: "Ultimate Arena",
+      text: "The final gauntlet. The arena collapses in 3 waves. Survive 60 seconds to become ARENA MASTER!",
+      duration: 5.0,
+    },
+
+    // Staged collapse waves. Each wave triggers at the specified time into
+    // the level. Warning starts 'warningSeconds' before the wave.
+    // Each wave shrinks the arena by 'shrinkAmount' px per side instantly.
+    collapseWaves: [
+      { atSeconds: 12, shrinkAmount: 60, warningSeconds: 3.0, label: "COLLAPSE WAVE 1" },
+      { atSeconds: 28, shrinkAmount: 80, warningSeconds: 3.0, label: "COLLAPSE WAVE 2" },
+      { atSeconds: 44, shrinkAmount: 100, warningSeconds: 3.0, label: "FINAL SURGE" },
+    ],
+    // Gentle continuous shrink in between waves
+    baseShrinkRate: 3.0,
+    escalationInterval: 999, // no escalation — waves handle it
+    escalationBonus: 0,
+    maxShrinkRate: 3.0,
+
+    // 4 moving walls — 2 horizontal + 2 vertical
+    walls: [
+      { id: "L5-H1", axis: "x", offsetY: -100, width: 100, height: 16, amp: 160, period: 4.0, phase: 0.0 },
+      { id: "L5-H2", axis: "x", offsetY: 100,  width: 100, height: 16, amp: 160, period: 4.8, phase: Math.PI },
+      { id: "L5-V1", axis: "y", offsetX: -180, width: 16, height: 90, amp: 120, period: 3.6, phase: Math.PI / 3 },
+      { id: "L5-V2", axis: "y", offsetX: 180,  width: 16, height: 90, amp: 120, period: 4.2, phase: -Math.PI / 4 },
+    ],
+
+    // Rotating obstacles: spiked bars rotating around a center point.
+    // Player collision with the bar body OR tips deals damage.
+    rotators: [
+      {
+        id: "L5-ROT1", offsetX: -130, offsetY: 0,
+        armLength: 80, barThickness: 10, tipRadius: 8,
+        angularSpeed: 1.4,  // radians per second
+        phase: 0.0,
+      },
+      {
+        id: "L5-ROT2", offsetX: 130, offsetY: 0,
+        armLength: 80, barThickness: 10, tipRadius: 8,
+        angularSpeed: -1.4,
+        phase: Math.PI / 2,
+      },
+    ],
+
+    // Two lasers with mirrored timing
+    lasers: [
+      { id: "L5-LASER-V", axis: "x", offsetY: 0, beamThickness: 6, length: 380, from: -220, to: 220, chargeTime: 0.9, activeTime: 0.8, restTime: 1.2, phaseOffset: 0.0, color: "red" },
+      { id: "L5-LASER-H", axis: "y", offsetX: 0, beamThickness: 6, length: 600, from: -200, to: 200, chargeTime: 0.9, activeTime: 0.8, restTime: 1.2, phaseOffset: Math.PI, color: "red" },
+    ],
+
+    // Floor hazards
+    floorHazards: [
+      { offsetX: 0, offsetY: -140, radius: 42, dps: 14, color: "toxic" },
+      { offsetX: 0, offsetY: 140,  radius: 42, dps: 14, color: "toxic" },
+    ],
+
+    // 2 safe pads (limited!)
+    safePads: [
+      { offsetX: 0, offsetY: 0, radius: 30 },
+      { offsetX: 0, offsetY: -210, radius: 28 },
+    ],
+    safePadRegenPerSecond: 3,
+    safePadProtectionSeconds: 1.0,
+
+    // 2 health packs, up to +30 HP, longer respawn (10s)
+    healthPacks: [
+      { offsetX: -260, offsetY: -180, healAmount: 30, respawnSeconds: 10 },
+      { offsetX: 260,  offsetY: 180,  healAmount: 30, respawnSeconds: 10 },
+    ],
+    healthPackRadius: 12,
+
+    // Rotators spin faster as level progresses
+    rotatorSpeedMultiplier: 1.0, // base; not increased further to keep fair
   }),
   colors: Object.freeze({
     bgCenter: "#0f172a", bgEdge: "#060913", bgGrid: "rgba(56, 189, 248, 0.05)",
@@ -244,9 +305,14 @@ const GAME_CONFIG = Object.freeze({
     floorMagmaEdge: "rgba(153, 27, 27, 0.3)", floorMagmaGlow: "rgba(251, 146, 60, 0.55)",
     safePadFill: "rgba(16, 185, 129, 0.18)", safePadRing: "rgba(110, 231, 183, 0.85)",
     safePadGlow: "rgba(16, 185, 129, 0.55)", safePadActive: "rgba(167, 243, 208, 1)",
-    // Phase 11 health pack colors
     healthPackCore: "#dcfce7", healthPackMid: "#22c55e", healthPackEdge: "#15803d",
     healthPackGlow: "rgba(34, 197, 94, 0.75)", healthPackCross: "#ffffff",
+    // Phase 12 rotator colors
+    rotatorFill: "#4c0519", rotatorEdge: "#fb7185",
+    rotatorGlow: "rgba(251, 113, 133, 0.7)", rotatorTip: "#fecdd3",
+    rotatorTipGlow: "rgba(251, 113, 133, 0.9)",
+    // Phase 12 collapse wave warning
+    collapseWarning: "rgba(239, 68, 68, 0.85)",
   }),
 });
 
@@ -259,16 +325,21 @@ const LEVELS = Object.freeze([
   { id: 2, name: "Collapse", unlocked: true, timeLimitSeconds: GAME_CONFIG.l2.timeLimitSeconds, isShifting: true, shrinkRate: GAME_CONFIG.l2.baseShrinkRate },
   { id: 3, name: "Hazard Zone", unlocked: true, timeLimitSeconds: GAME_CONFIG.l3.timeLimitSeconds, isHazardZone: true, shrinkRate: GAME_CONFIG.l3.baseShrinkRate },
   { id: 4, name: "Survival", unlocked: true, timeLimitSeconds: GAME_CONFIG.l4.timeLimitSeconds, isSurvival: true, shrinkRate: GAME_CONFIG.l4.baseShrinkRate },
-  { id: 5, name: "Gauntlet", shrinkRate: 18, unlocked: false, timeLimitSeconds: 70 },
+  { id: 5, name: "Ultimate", unlocked: true, timeLimitSeconds: GAME_CONFIG.l5.timeLimitSeconds, isUltimate: true, shrinkRate: GAME_CONFIG.l5.baseShrinkRate },
   { id: 6, name: "Endgame", shrinkRate: 24, unlocked: false, timeLimitSeconds: 80 },
 ]);
 
 function isTutorialLevel(levelId) { return levelId === 1; }
 function isShiftingLevel(levelId) { return levelId === 2; }
-function isMovingWallLevel(levelId) { return isShiftingLevel(levelId) || isSurvivalLevel(levelId); }
+function isMovingWallLevel(levelId) {
+  return isShiftingLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
+}
 function isHazardZoneLevel(levelId) { return levelId === 3; }
 function isSurvivalLevel(levelId) { return levelId === 4; }
-function isAnyHazardLevel(levelId) { return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId); }
+function isUltimateLevel(levelId) { return levelId === 5; }
+function isAnyHazardLevel(levelId) {
+  return isHazardZoneLevel(levelId) || isSurvivalLevel(levelId) || isUltimateLevel(levelId);
+}
 
 /* ==========================================================================
    STATE MACHINE
@@ -363,6 +434,11 @@ const tracker = {
   safeZoneWarn: 0, introTimer: 0, introActive: false,
   onSafePad: false,
   healthPacksCollected: 0,
+  collapseWaveIndex: 0,
+  collapseWarningActive: false,
+  collapseWarningTimer: 0,
+  collapseSurgeActive: false,
+  collapseSurgeTimer: 0,
 };
 
 function resetTrackerForLevel(levelId) {
@@ -371,6 +447,7 @@ function resetTrackerForLevel(levelId) {
   const isL2 = isShiftingLevel(level.id);
   const isL3 = isHazardZoneLevel(level.id);
   const isL4 = isSurvivalLevel(level.id);
+  const isL5 = isUltimateLevel(level.id);
 
   tracker.currentLevel = level.id;
   tracker.levelElapsedSeconds = 0;
@@ -382,13 +459,18 @@ function resetTrackerForLevel(levelId) {
   let startH = GAME_CONFIG.arena.height;
   if (isTut) { startW = GAME_CONFIG.tutorial.arenaWidth; startH = GAME_CONFIG.tutorial.arenaHeight; }
   else if (isL4) { startW = GAME_CONFIG.l4.arenaStartWidth; startH = GAME_CONFIG.l4.arenaStartHeight; }
+  else if (isL5) { startW = GAME_CONFIG.l5.arenaStartWidth; startH = GAME_CONFIG.l5.arenaStartHeight; }
   tracker.arenaStartWidth = startW;
   tracker.arenaStartHeight = startH;
   tracker.arenaWidth = startW;
   tracker.arenaHeight = startH;
   tracker.shrinkProgress = 0;
   tracker.survival = 0;
-  tracker.survivalLabel = isTut ? "Training" : (isL2 ? "Shifting" : (isL3 ? "Hazard" : (isL4 ? "Survival" : "Standby")));
+  tracker.survivalLabel = isTut ? "Training"
+    : isL2 ? "Shifting"
+    : isL3 ? "Hazard"
+    : isL4 ? "Survival"
+    : isL5 ? "Ultimate" : "Standby";
   tracker.survivalTier = "safe";
   tracker.lastLevelBonus = 0;
   tracker.lastBreakdown = { clear: 0, health: 0, time: 0 };
@@ -401,10 +483,15 @@ function resetTrackerForLevel(levelId) {
   tracker.tutorialVisible = isTut;
   tracker.tutorialSeen = isTut;
   tracker.safeZoneWarn = 0;
-  tracker.introActive = isL2 || isL3 || isL4;
+  tracker.introActive = isL2 || isL3 || isL4 || isL5;
   tracker.introTimer = 0;
   tracker.onSafePad = false;
   tracker.healthPacksCollected = 0;
+  tracker.collapseWaveIndex = 0;
+  tracker.collapseWarningActive = false;
+  tracker.collapseWarningTimer = 0;
+  tracker.collapseSurgeActive = false;
+  tracker.collapseSurgeTimer = 0;
 }
 
 function resetTrackerForSession() {
@@ -422,6 +509,11 @@ function resetTrackerForSession() {
   tracker.survivalPopupTimer = 0;
   tracker.scoredLevels.clear();
   tracker.healthPacksCollected = 0;
+  tracker.collapseWaveIndex = 0;
+  tracker.collapseWarningActive = false;
+  tracker.collapseWarningTimer = 0;
+  tracker.collapseSurgeActive = false;
+  tracker.collapseSurgeTimer = 0;
   tracker.highScores = HighScoreStorage.load();
   tracker.bestScore = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
   refreshMenuHighscore();
@@ -455,14 +547,17 @@ function recomputeTracker() {
   const isL2 = isShiftingLevel(tracker.currentLevel);
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
   const isL4 = isSurvivalLevel(tracker.currentLevel);
+  const isL5 = isUltimateLevel(tracker.currentLevel);
   let startW = GAME_CONFIG.arena.width;
   if (isTut) startW = GAME_CONFIG.tutorial.arenaWidth;
   else if (isL4) startW = GAME_CONFIG.l4.arenaStartWidth;
+  else if (isL5) startW = GAME_CONFIG.l5.arenaStartWidth;
   let minW = GAME_CONFIG.arena.minWidth;
   if (isTut) minW = GAME_CONFIG.tutorial.minWidth;
   else if (isL2) minW = GAME_CONFIG.l2.minWidth;
   else if (isL3) minW = GAME_CONFIG.l3.minWidth;
   else if (isL4) minW = GAME_CONFIG.l4.minWidth;
+  else if (isL5) minW = GAME_CONFIG.l5.minWidth;
   const denom = Math.max(1, startW - minW);
   tracker.shrinkProgress = Math.max(0, Math.min(1, (startW - a.width) / denom));
   const survivalRaw = 1 - tracker.shrinkProgress;
@@ -482,6 +577,8 @@ function recomputeTracker() {
     tracker.survivalLabel = "Hazard"; tracker.survivalTier = "safe";
   } else if (isL4) {
     tracker.survivalLabel = "Survival"; tracker.survivalTier = "safe";
+  } else if (isL5) {
+    tracker.survivalLabel = "Ultimate"; tracker.survivalTier = "safe";
   } else {
     tracker.survivalLabel = "Safe"; tracker.survivalTier = "safe";
   }
@@ -510,8 +607,10 @@ const gameState = {
   obstacles: [], hazards: [], movingWalls: [],
   spikes: [], lasers: [], floorHazards: [], safePads: [],
   healthPacks: [],
+  rotators: [],
+  collapseWaves: [],
   safePadActiveTimer: 0, lastFloorHazardTick: 0, lastSpikeTick: 0, lastLaserTick: 0,
-  lastHealthPackTick: 0,
+  lastHealthPackTick: 0, lastRotatorTick: 0,
   spatialGrid: null,
   shake: { intensity: 0, decay: 3 },
   damageFlashTimer: 0, hitStopTimer: 0, lastHazardTick: 0, lastMovingWallTick: 0,
@@ -527,7 +626,7 @@ const appState = {
   currentScreen: "main", screenHistory: [], soundEnabled: true, musicEnabled: false,
   fpsVisible: false, playerAnimation: true, shrinkWarnings: true, collisionDebug: false,
   audioContext: null, playerSpeed: GAME_CONFIG.player.speedDefault,
-  shrinkSpeed: GAME_CONFIG.shrink.default, unlockedLevelIds: new Set([1, 2, 3, 4]),
+  shrinkSpeed: GAME_CONFIG.shrink.default, unlockedLevelIds: new Set([1, 2, 3, 4, 5]),
 };
 
 /* ==========================================================================
@@ -543,6 +642,7 @@ const dom = {
   hudShrinkFill: null, hudShrinkPct: null, hudArenaSize: null,
   hudStreak: null, hudStreakFill: null, hudStreakStatus: null, hudStreakBlock: null,
   pauseBtn: null, damageFlash: null, dangerBanner: null,
+  finalSurgeBanner: null,
   menuHighscoreValue: null, levelGrid: null, leaderboardList: null, clearHighscoresBtn: null,
   soundToggleMain: null, soundToggleSettings: null, musicToggleSettings: null,
   fpsToggleSettings: null, speedSlider: null, speedValueLabel: null,
@@ -555,7 +655,8 @@ const dom = {
   breakClear: null, breakHealth: null, breakTime: null, bonusValue: null,
   tutorialCongrats: null,
   victoryScore: null, victoryTime: null, victoryHealth: null,
-  victoryLevels: null, victoryNewRecord: null,
+  victoryLevels: null, victoryNewRecord: null, victorySubtitle: null,
+  victoryParticles: null,
   popupLayer: null,
   tutorialBanner: null, tutorialTitle: null, tutorialHint: null, tutorialIcon: null,
 };
@@ -644,10 +745,12 @@ function setupCanvas() {
 function createArenaState(levelId) {
   const isTut = isTutorialLevel(levelId ?? tracker.currentLevel);
   const isL4 = isSurvivalLevel(levelId ?? tracker.currentLevel);
+  const isL5 = isUltimateLevel(levelId ?? tracker.currentLevel);
   let width = GAME_CONFIG.arena.width;
   let height = GAME_CONFIG.arena.height;
   if (isTut) { width = GAME_CONFIG.tutorial.arenaWidth; height = GAME_CONFIG.tutorial.arenaHeight; }
   else if (isL4) { width = GAME_CONFIG.l4.arenaStartWidth; height = GAME_CONFIG.l4.arenaStartHeight; }
+  else if (isL5) { width = GAME_CONFIG.l5.arenaStartWidth; height = GAME_CONFIG.l5.arenaStartHeight; }
   const { cornerRadius, borderWidth, gridSize } = GAME_CONFIG.arena;
   const centerX = GAME_CONFIG.canvas.width / 2;
   const centerY = GAME_CONFIG.canvas.height / 2;
@@ -695,10 +798,15 @@ function buildObstaclesForLevel(levelId, arena) {
     obstacles.push(mk(cx - 320, cy - 40, 40, 80));
     obstacles.push(mk(cx + 280, cy - 40, 40, 80));
   } else if (isSurvivalLevel(levelId)) {
-    // Phase 11: L-shaped corner blocks + central pinwheel
     for (const def of GAME_CONFIG.l4.obstacles) {
       obstacles.push(mk(cx + def.offsetX - def.width / 2, cy + def.offsetY - def.height / 2, def.width, def.height));
     }
+  } else if (isUltimateLevel(levelId)) {
+    // Minimal static obstacles — rotators + walls provide the challenge
+    obstacles.push(mk(cx - 340, cy - 220, 40, 40));
+    obstacles.push(mk(cx + 300, cy - 220, 40, 40));
+    obstacles.push(mk(cx - 340, cy + 180, 40, 40));
+    obstacles.push(mk(cx + 300, cy + 180, 40, 40));
   }
 
   for (const o of obstacles) { o.right = o.x + o.width; o.bottom = o.y + o.height; }
@@ -714,11 +822,9 @@ function buildMovingWallsForLevel(levelId, arena) {
   const cy = arena.centerY;
 
   let walls;
-  if (isSurvivalLevel(levelId)) {
-    walls = GAME_CONFIG.l4.walls;
-  } else {
-    walls = GAME_CONFIG.l2.walls;
-  }
+  if (isUltimateLevel(levelId)) walls = GAME_CONFIG.l5.walls;
+  else if (isSurvivalLevel(levelId)) walls = GAME_CONFIG.l4.walls;
+  else walls = GAME_CONFIG.l2.walls;
 
   for (const def of walls) {
     const halfW = def.width / 2;
@@ -744,6 +850,28 @@ function buildMovingWallsForLevel(levelId, arena) {
   }
 }
 
+function buildRotatorsForLevel(levelId, arena) {
+  gameState.rotators = [];
+  if (!isUltimateLevel(levelId)) return;
+  const cx = arena.centerX;
+  const cy = arena.centerY;
+  for (const def of GAME_CONFIG.l5.rotators) {
+    gameState.rotators.push({
+      id: def.id,
+      offsetX: def.offsetX,
+      offsetY: def.offsetY,
+      centerX: cx + def.offsetX,
+      centerY: cy + def.offsetY,
+      armLength: def.armLength,
+      barThickness: def.barThickness,
+      tipRadius: def.tipRadius,
+      angularSpeed: def.angularSpeed,
+      phase: def.phase,
+      angle: def.phase,
+    });
+  }
+}
+
 function buildHazardZoneForLevel(levelId, arena) {
   gameState.spikes = [];
   gameState.lasers = [];
@@ -755,13 +883,17 @@ function buildHazardZoneForLevel(levelId, arena) {
   gameState.lastSpikeTick = 0;
   gameState.lastLaserTick = 0;
   gameState.lastHealthPackTick = 0;
+  gameState.lastRotatorTick = 0;
   if (!isAnyHazardLevel(levelId)) return;
 
-  const cfg = isSurvivalLevel(levelId) ? GAME_CONFIG.l4 : GAME_CONFIG.l3;
+  let cfg;
+  if (isUltimateLevel(levelId)) cfg = GAME_CONFIG.l5;
+  else if (isSurvivalLevel(levelId)) cfg = GAME_CONFIG.l4;
+  else cfg = GAME_CONFIG.l3;
+
   const cx = arena.centerX;
   const cy = arena.centerY;
 
-  // Spikes (only L3)
   if (cfg.spikes) {
     for (const def of cfg.spikes) {
       const x = cx + def.offsetX - def.width / 2;
@@ -775,7 +907,6 @@ function buildHazardZoneForLevel(levelId, arena) {
     }
   }
 
-  // Lasers
   if (cfg.lasers) {
     for (const def of cfg.lasers) {
       const half = def.beamThickness / 2;
@@ -805,7 +936,6 @@ function buildHazardZoneForLevel(levelId, arena) {
     }
   }
 
-  // Floor hazards
   if (cfg.floorHazards) {
     for (const def of cfg.floorHazards) {
       gameState.floorHazards.push({
@@ -816,7 +946,6 @@ function buildHazardZoneForLevel(levelId, arena) {
     }
   }
 
-  // Safe pads
   if (cfg.safePads) {
     for (const def of cfg.safePads) {
       gameState.safePads.push({
@@ -827,8 +956,7 @@ function buildHazardZoneForLevel(levelId, arena) {
     }
   }
 
-  // Phase 11: Health packs (L4 only)
-  if (isSurvivalLevel(levelId) && cfg.healthPacks) {
+  if ((isSurvivalLevel(levelId) || isUltimateLevel(levelId)) && cfg.healthPacks) {
     for (const def of cfg.healthPacks) {
       gameState.healthPacks.push({
         x: cx + def.offsetX, y: cy + def.offsetY,
@@ -844,9 +972,160 @@ function buildHazardZoneForLevel(levelId, arena) {
   }
 }
 
-/**
- * Phase 10: advance laser state machine.
- */
+/* ==========================================================================
+   PHASE 12: COLLAPSE WAVES
+   ========================================================================== */
+
+function updateCollapseWaves(dt) {
+  if (!isUltimateLevel(tracker.currentLevel)) return;
+  const waves = GAME_CONFIG.l5.collapseWaves;
+  if (tracker.collapseWaveIndex >= waves.length) return;
+
+  const wave = waves[tracker.collapseWaveIndex];
+  const elapsed = tracker.levelElapsedSeconds;
+
+  // Warning phase
+  if (!tracker.collapseWarningActive && !tracker.collapseSurgeActive) {
+    if (elapsed >= wave.atSeconds - wave.warningSeconds) {
+      tracker.collapseWarningActive = true;
+      tracker.collapseWarningTimer = 0;
+      showFinalSurgeBanner(wave.label + " INCOMING");
+      playShrinkAlarm();
+    }
+  } else if (tracker.collapseWarningActive) {
+    tracker.collapseWarningTimer += dt;
+    if (elapsed >= wave.atSeconds) {
+      // Trigger the wave — instant shrink
+      tracker.collapseWarningActive = false;
+      tracker.collapseSurgeActive = true;
+      tracker.collapseSurgeTimer = 0;
+
+      const a = gameState.arena;
+      const shrink = wave.shrinkAmount;
+      const newW = Math.max(GAME_CONFIG.l5.minWidth, a.width - shrink * 2);
+      const newH = Math.max(GAME_CONFIG.l5.minHeight, a.height - shrink * 2);
+      const dw = (a.width - newW) / 2;
+      const dh = (a.height - newH) / 2;
+      if (dw > 0) { a.width = newW; a.x += dw; }
+      if (dh > 0) { a.height = newH; a.y += dh; }
+      a.centerX = a.x + a.width / 2;
+      a.centerY = a.y + a.height / 2;
+
+      // Push player inside if outside
+      const p = gameState.player;
+      if (p) {
+        p.x = Math.max(a.x + 2, Math.min(p.x, a.x + a.width - p.width - 2));
+        p.y = Math.max(a.y + 2, Math.min(p.y, a.y + a.height - p.height - 2));
+        p.centerX = p.x + p.width / 2;
+        p.centerY = p.y + p.height / 2;
+      }
+
+      // Screen shake + damage flash for drama
+      gameState.shake.intensity = Math.min(1, gameState.shake.intensity + 0.7);
+      if (dom.damageFlash) {
+        dom.damageFlash.classList.add("is-active");
+        window.setTimeout(() => dom.damageFlash.classList.remove("is-active"), 220);
+      }
+
+      showFinalSurgeBanner(wave.label);
+      playCollapseSound();
+
+      tracker.collapseWaveIndex++;
+    }
+  } else if (tracker.collapseSurgeActive) {
+    tracker.collapseSurgeTimer += dt;
+    if (tracker.collapseSurgeTimer >= 0.8) {
+      tracker.collapseSurgeActive = false;
+      hideFinalSurgeBanner();
+    }
+  }
+}
+
+function showFinalSurgeBanner(text) {
+  if (!dom.finalSurgeBanner) return;
+  const textEl = dom.finalSurgeBanner.querySelector(".final-surge-text");
+  if (textEl) textEl.textContent = text;
+  dom.finalSurgeBanner.classList.remove("is-hidden");
+}
+
+function hideFinalSurgeBanner() {
+  if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
+}
+
+function updateRotators(dt) {
+  if (gameState.rotators.length === 0) return;
+  const a = gameState.arena;
+  const p = gameState.player;
+
+  for (const rot of gameState.rotators) {
+    // Follow arena center
+    rot.centerX = a.centerX + rot.offsetX;
+    rot.centerY = a.centerY + rot.offsetY;
+    rot.angle += rot.angularSpeed * dt;
+
+    // Check player vs rotator
+    if (!p || p.invulnTimer > 0 || tracker.onSafePad) continue;
+
+    // Bar endpoints
+    const c = Math.cos(rot.angle);
+    const s = Math.sin(rot.angle);
+    const x1 = rot.centerX - c * rot.armLength;
+    const y1 = rot.centerY - s * rot.armLength;
+    const x2 = rot.centerX + c * rot.armLength;
+    const y2 = rot.centerY + s * rot.armLength;
+
+    // Check collision with bar (line segment vs player rect, simplified as point-circle)
+    const pcx = p.centerX;
+    const pcy = p.centerY;
+    const pr = Math.max(p.width, p.height) / 2 - 4;
+
+    // Distance from player center to line segment
+    const d = pointToSegmentDistance(pcx, pcy, x1, y1, x2, y2);
+    const barHalf = rot.barThickness / 2 + pr;
+    if (d <= barHalf) {
+      // Hit — but only if not on safe pad
+      if (damagePlayer(11, "Hit by a rotating spike bar.")) {
+        const ang = Math.atan2(pcy - rot.centerY, pcx - rot.centerX);
+        p.vx = Math.cos(ang) * 280;
+        p.vy = Math.sin(ang) * 280;
+        gameState.hitStopTimer = 0.05;
+      }
+      continue;
+    }
+
+    // Check tip collisions
+    const tip1Dist = Math.hypot(pcx - x1, pcy - y1);
+    const tip2Dist = Math.hypot(pcx - x2, pcy - y2);
+    const tipHit = rot.tipRadius + pr;
+    if (tip1Dist <= tipHit || tip2Dist <= tipHit) {
+      if (damagePlayer(11, "Hit by a rotating spike bar.")) {
+        const cx = tip1Dist <= tipHit ? x1 : x2;
+        const cy = tip1Dist <= tipHit ? y1 : y2;
+        const ang = Math.atan2(pcy - cy, pcx - cx);
+        p.vx = Math.cos(ang) * 300;
+        p.vy = Math.sin(ang) * 300;
+        gameState.hitStopTimer = 0.05;
+      }
+    }
+  }
+}
+
+function pointToSegmentDistance(px, py, x1, y1, x2, y2) {
+  const dx = x2 - x1;
+  const dy = y2 - y1;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq < 1e-6) return Math.hypot(px - x1, py - y1);
+  let t = ((px - x1) * dx + (py - y1) * dy) / lenSq;
+  t = Math.max(0, Math.min(1, t));
+  const cx = x1 + t * dx;
+  const cy = y1 + t * dy;
+  return Math.hypot(px - cx, py - cy);
+}
+
+/* ==========================================================================
+   LASER / WALL / HAZARD UPDATE (unchanged from Phase 11)
+   ========================================================================== */
+
 function updateLasers(dt) {
   if (gameState.lasers.length === 0) return;
   const cx = gameState.arena.centerX;
@@ -912,10 +1191,6 @@ function updateLasers(dt) {
   }
 }
 
-/**
- * Phase 9/11: advance moving walls. Phase 11 adds progressive speedup
- * for Level 4 as the shrink stage rises.
- */
 function updateMovingWalls(dt) {
   if (gameState.movingWalls.length === 0) return;
   const cx = gameState.arena.centerX;
@@ -981,9 +1256,6 @@ function pushPlayerOutOfWall(wall, prevX, prevY) {
   else p.vy = 0;
 }
 
-/**
- * Phase 10/11: update safe pads + floor hazards + health packs.
- */
 function updateSafePadsAndFloors(dt) {
   if (!isAnyHazardLevel(tracker.currentLevel)) {
     tracker.onSafePad = false;
@@ -1003,15 +1275,16 @@ function updateSafePadsAndFloors(dt) {
   tracker.onSafePad = onSafe;
 
   if (onSafe) {
-    const isL4 = isSurvivalLevel(tracker.currentLevel);
-    const regen = (isL4 ? GAME_CONFIG.l4.safePadRegenPerSecond : GAME_CONFIG.l3.safePadRegenPerSecond) * dt;
+    let regenRate = GAME_CONFIG.l3.safePadRegenPerSecond;
+    if (isSurvivalLevel(tracker.currentLevel)) regenRate = GAME_CONFIG.l4.safePadRegenPerSecond;
+    else if (isUltimateLevel(tracker.currentLevel)) regenRate = GAME_CONFIG.l5.safePadRegenPerSecond;
+    const regen = regenRate * dt;
     if (p.health < p.maxHealth) {
       p.health = Math.min(p.maxHealth, p.health + regen);
       tracker.health = p.health;
     }
   }
 
-  // Floor hazard damage (DoT)
   gameState.lastFloorHazardTick += dt;
   const tickInterval = 0.5;
   if (gameState.lastFloorHazardTick >= tickInterval) {
@@ -1030,26 +1303,22 @@ function updateSafePadsAndFloors(dt) {
     }
   }
 
-  // Phase 11: Health packs
-  if (isSurvivalLevel(tracker.currentLevel)) {
+  if (isSurvivalLevel(tracker.currentLevel) || isUltimateLevel(tracker.currentLevel)) {
     for (const pack of gameState.healthPacks) {
       if (!pack.active) {
         pack.respawnTimer -= dt;
         if (pack.respawnTimer <= 0) {
           pack.active = true;
-          // Update position based on current arena center
           pack.x = gameState.arena.centerX + pack.offsetX;
           pack.y = gameState.arena.centerY + pack.offsetY;
         }
         continue;
       }
-      // Update position based on current arena center (arena shrinks)
       pack.x = gameState.arena.centerX + pack.offsetX;
       pack.y = gameState.arena.centerY + pack.offsetY;
 
       const dist = Math.hypot(pcx - pack.x, pcy - pack.y);
       if (dist <= pack.radius + p.width / 2) {
-        // Collect
         const before = p.health;
         p.health = Math.min(p.maxHealth, p.health + pack.healAmount);
         const healed = Math.round(p.health - before);
@@ -1098,7 +1367,7 @@ function checkSpikeCollisions(dt) {
 }
 
 /* ==========================================================================
-   PICKUPS
+   PICKUPS / COLLISION / DAMAGE — same as Phase 11
    ========================================================================== */
 
 function buildPickupsForLevel(levelId, arena) {
@@ -1110,6 +1379,7 @@ function buildPickupsForLevel(levelId, arena) {
   const isL2 = isShiftingLevel(levelId);
   const isL3 = isHazardZoneLevel(levelId);
   const isL4 = isSurvivalLevel(levelId);
+  const isL5 = isUltimateLevel(levelId);
 
   let orbCount = GAME_CONFIG.pickups.count;
   let orbRadius = GAME_CONFIG.pickups.radius;
@@ -1132,6 +1402,10 @@ function buildPickupsForLevel(levelId, arena) {
     orbCount = GAME_CONFIG.l4.orbCount;
     orbRadius = GAME_CONFIG.l4.orbRadius;
     driftSpeed = GAME_CONFIG.l4.orbDriftSpeed;
+  } else if (isL5) {
+    orbCount = GAME_CONFIG.l5.orbCount;
+    orbRadius = GAME_CONFIG.l5.orbRadius;
+    driftSpeed = GAME_CONFIG.l5.orbDriftSpeed;
   }
 
   const padding = 24;
@@ -1146,7 +1420,7 @@ function buildPickupsForLevel(levelId, arena) {
       if (!(rect.x + rect.w <= h.x || rect.x >= h.x + h.width ||
             rect.y + rect.h <= h.y || rect.y >= h.y + h.height)) return true;
     }
-    if (isL3 || isL4) {
+    if (isL3 || isL4 || isL5) {
       for (const sp of gameState.spikes) {
         if (!(rect.x + rect.w <= sp.x || rect.x >= sp.x + sp.width ||
               rect.y + rect.h <= sp.y || rect.y >= sp.y + sp.height)) return true;
@@ -1189,16 +1463,10 @@ function buildPickupsForLevel(levelId, arena) {
   }
 }
 
-/* ==========================================================================
-   COLLISION
-   ========================================================================== */
-
 function aabbOverlap(a, b) {
   return !(a.x + a.width <= b.x || b.x + b.width <= a.x || a.y + a.height <= b.y || b.y + b.height <= a.y);
 }
-
 function rectOverlap(a, b) { return aabbOverlap(a, b); }
-
 function circleRectOverlap(cx, cy, r, rect) {
   const closestX = Math.max(rect.x, Math.min(cx, rect.x + rect.width));
   const closestY = Math.max(rect.y, Math.min(cy, rect.y + rect.height));
@@ -1206,7 +1474,6 @@ function circleRectOverlap(cx, cy, r, rect) {
   const dy = cy - closestY;
   return dx * dx + dy * dy <= r * r;
 }
-
 function rectInsideArena(rect, arena) {
   return (rect.x >= arena.x && rect.y >= arena.y &&
     rect.x + rect.width <= arena.x + arena.width &&
@@ -1325,10 +1592,6 @@ function damagePlayer(amount, reason) {
   return true;
 }
 
-/* ==========================================================================
-   SCORE POPUPS
-   ========================================================================== */
-
 function spawnScorePopup(text, worldX, worldY, variant = "level") {
   if (!dom.popupLayer || !gameState.canvas) return;
   const cw = GAME_CONFIG.canvas.width;
@@ -1412,11 +1675,7 @@ function drawSafeZoneIndicator(ctx, arena) {
     (p.y < arena.y + pad) || (p.y + p.height > arena.y + arena.height - pad);
   tracker.safeZoneWarn = nearEdge ? Math.min(1, tracker.safeZoneWarn + 0.08) : Math.max(0, tracker.safeZoneWarn - 0.05);
 
-  const isTut = isTutorialLevel(tracker.currentLevel);
-  const isL2 = isShiftingLevel(tracker.currentLevel);
-  const isL3 = isHazardZoneLevel(tracker.currentLevel);
-  const isL4 = isSurvivalLevel(tracker.currentLevel);
-  if (!isTut && !isL2 && !isL3 && !isL4 && !GameState.isPlaying()) return;
+  if (!GameState.isPlaying() && !isTutorialLevel(tracker.currentLevel)) return;
 
   const t = performance.now() / 1000;
   ctx.save();
@@ -1767,15 +2026,11 @@ function drawSafePads(ctx) {
   }
 }
 
-/**
- * Phase 11: draw health packs with pulsing green glow + cross icon.
- */
 function drawHealthPacks(ctx) {
   const colors = GAME_CONFIG.colors;
   const t = performance.now() / 1000;
   for (const pack of gameState.healthPacks) {
     if (!pack.active) {
-      // Draw faint respawn indicator
       ctx.save();
       ctx.globalAlpha = 0.2;
       ctx.strokeStyle = colors.healthPackMid;
@@ -1797,11 +2052,9 @@ function drawHealthPacks(ctx) {
 
     ctx.save();
 
-    // Outer glow
     ctx.shadowColor = colors.healthPackGlow;
     ctx.shadowBlur = 16 + pulse * 8;
 
-    // Body (rounded square)
     traceRoundedRect(ctx, cx - r, cy - r, r * 2, r * 2, 4);
     const grad = ctx.createLinearGradient(cx, cy - r, cx, cy + r);
     grad.addColorStop(0, colors.healthPackCore);
@@ -1811,19 +2064,16 @@ function drawHealthPacks(ctx) {
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // Border
     ctx.strokeStyle = "rgba(220, 252, 231, 0.9)";
     ctx.lineWidth = 1.8;
     ctx.stroke();
 
-    // Cross icon
     ctx.fillStyle = colors.healthPackCross;
     ctx.beginPath();
     ctx.rect(cx - r * 0.55, cy - r * 0.18, r * 1.1, r * 0.36);
     ctx.rect(cx - r * 0.18, cy - r * 0.55, r * 0.36, r * 1.1);
     ctx.fill();
 
-    // Pulsing ring
     ctx.strokeStyle = "rgba(220, 252, 231, " + (0.4 + pulse * 0.4) + ")";
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -1882,6 +2132,77 @@ function drawMovingWalls(ctx) {
     }
     ctx.stroke();
     ctx.restore();
+    ctx.restore();
+  }
+}
+
+/**
+ * Phase 12: draw rotating spiked bars.
+ */
+function drawRotators(ctx) {
+  const colors = GAME_CONFIG.colors;
+  const t = performance.now() / 1000;
+  for (const rot of gameState.rotators) {
+    const c = Math.cos(rot.angle);
+    const s = Math.sin(rot.angle);
+    const x1 = rot.centerX - c * rot.armLength;
+    const y1 = rot.centerY - s * rot.armLength;
+    const x2 = rot.centerX + c * rot.armLength;
+    const y2 = rot.centerY + s * rot.armLength;
+
+    ctx.save();
+    // Draw bar
+    ctx.strokeStyle = colors.rotatorEdge;
+    ctx.lineWidth = rot.barThickness;
+    ctx.lineCap = "round";
+    ctx.shadowColor = colors.rotatorGlow;
+    ctx.shadowBlur = 12;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Bar inner highlight
+    ctx.strokeStyle = "rgba(254, 205, 211, 0.5)";
+    ctx.lineWidth = rot.barThickness * 0.4;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+
+    // Hub
+    ctx.fillStyle = colors.rotatorFill;
+    ctx.strokeStyle = colors.rotatorEdge;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(rot.centerX, rot.centerY, rot.barThickness * 1.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Tips (spikes)
+    for (const tip of [{ x: x1, y: y1 }, { x: x2, y: y2 }]) {
+      const pulse = 0.7 + Math.sin(t * 6) * 0.3;
+      ctx.shadowColor = colors.rotatorTipGlow;
+      ctx.shadowBlur = 10 * pulse;
+      ctx.fillStyle = colors.rotatorTip;
+      ctx.beginPath();
+      ctx.arc(tip.x, tip.y, rot.tipRadius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = colors.rotatorEdge;
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+      // Inner X mark
+      ctx.strokeStyle = "rgba(239, 68, 68, 0.8)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(tip.x - rot.tipRadius * 0.5, tip.y - rot.tipRadius * 0.5);
+      ctx.lineTo(tip.x + rot.tipRadius * 0.5, tip.y + rot.tipRadius * 0.5);
+      ctx.moveTo(tip.x + rot.tipRadius * 0.5, tip.y - rot.tipRadius * 0.5);
+      ctx.lineTo(tip.x - rot.tipRadius * 0.5, tip.y + rot.tipRadius * 0.5);
+      ctx.stroke();
+    }
     ctx.restore();
   }
 }
@@ -2077,6 +2398,16 @@ function drawDebugOverlay(ctx) {
     if (!pk.alive) continue;
     ctx.beginPath(); ctx.arc(pk.x, pk.y, pk.radius, 0, Math.PI * 2); ctx.stroke();
   }
+  // Rotators debug
+  ctx.strokeStyle = "rgba(251, 113, 133, 1)";
+  for (const rot of gameState.rotators) {
+    const c = Math.cos(rot.angle);
+    const s = Math.sin(rot.angle);
+    ctx.beginPath();
+    ctx.moveTo(rot.centerX - c * rot.armLength, rot.centerY - s * rot.armLength);
+    ctx.lineTo(rot.centerX + c * rot.armLength, rot.centerY + s * rot.armLength);
+    ctx.stroke();
+  }
   const a = gameState.arena;
   ctx.strokeStyle = "rgba(239, 68, 68, 0.85)";
   ctx.strokeRect(a.x, a.y, a.width, a.height);
@@ -2104,6 +2435,7 @@ function render() {
   drawHazards(ctx);
   drawObstacles(ctx);
   drawMovingWalls(ctx);
+  drawRotators(ctx);
   drawSpikes(ctx);
   drawPickups(ctx);
   drawHealthPacks(ctx);
@@ -2134,6 +2466,9 @@ function readMovementInput() {
 
 function getCurrentShrinkRate() {
   const s = gameState.shrink;
+  if (isUltimateLevel(tracker.currentLevel)) {
+    return GAME_CONFIG.l5.baseShrinkRate;
+  }
   const effectiveBase = s.baseRate > 0 ? s.baseRate : 0;
   const bonus = s.stage * GAME_CONFIG.shrink.escalationBonus;
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
@@ -2145,6 +2480,11 @@ function getCurrentShrinkRate() {
 }
 
 function updateShrinkEscalation(dt) {
+  if (isUltimateLevel(tracker.currentLevel)) {
+    gameState.shrink.warningActive = false;
+    gameState.shrink.vignetteAlpha = 0;
+    return;
+  }
   const s = gameState.shrink;
   const isTut = isTutorialLevel(tracker.currentLevel);
   const isL2 = isShiftingLevel(tracker.currentLevel);
@@ -2210,12 +2550,14 @@ function applyArenaShrink(dt) {
   const isL2 = isShiftingLevel(tracker.currentLevel);
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
   const isL4 = isSurvivalLevel(tracker.currentLevel);
+  const isL5 = isUltimateLevel(tracker.currentLevel);
   let minW = GAME_CONFIG.arena.minWidth;
   let minH = GAME_CONFIG.arena.minHeight;
   if (isTut) { minW = GAME_CONFIG.tutorial.minWidth; minH = GAME_CONFIG.tutorial.minHeight; }
   else if (isL2) { minW = GAME_CONFIG.l2.minWidth; minH = GAME_CONFIG.l2.minHeight; }
   else if (isL3) { minW = GAME_CONFIG.l3.minWidth; minH = GAME_CONFIG.l3.minHeight; }
   else if (isL4) { minW = GAME_CONFIG.l4.minWidth; minH = GAME_CONFIG.l4.minHeight; }
+  else if (isL5) { minW = GAME_CONFIG.l5.minWidth; minH = GAME_CONFIG.l5.minHeight; }
 
   const amount = rate * dt;
   const newW = Math.max(minW, a.width - amount * 2);
@@ -2255,11 +2597,13 @@ function updatePickups(dt) {
   const isL2 = isShiftingLevel(tracker.currentLevel);
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
   const isL4 = isSurvivalLevel(tracker.currentLevel);
+  const isL5 = isUltimateLevel(tracker.currentLevel);
   let bonusGrab = 6;
   if (isTut) bonusGrab = GAME_CONFIG.tutorial.pickupCollectRadiusBonus;
   else if (isL2) bonusGrab = GAME_CONFIG.l2.pickupCollectRadiusBonus;
   else if (isL3) bonusGrab = GAME_CONFIG.l3.pickupCollectRadiusBonus;
   else if (isL4) bonusGrab = GAME_CONFIG.l4.pickupCollectRadiusBonus;
+  else if (isL5) bonusGrab = GAME_CONFIG.l5.pickupCollectRadiusBonus;
   const collectR = player.width / 2 + bonusGrab;
 
   for (const p of gameState.pickups) {
@@ -2382,12 +2726,14 @@ function updateIntroCallout(dt) {
   const isL2 = isShiftingLevel(tracker.currentLevel);
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
   const isL4 = isSurvivalLevel(tracker.currentLevel);
-  if (!isL2 && !isL3 && !isL4) return;
+  const isL5 = isUltimateLevel(tracker.currentLevel);
+  if (!isL2 && !isL3 && !isL4 && !isL5) return;
   let intro;
   let icon;
   if (isL2) { intro = GAME_CONFIG.l2.intro; icon = "🧱"; }
   else if (isL3) { intro = GAME_CONFIG.l3.intro; icon = "☠"; }
-  else { intro = GAME_CONFIG.l4.intro; icon = "💀"; }
+  else if (isL4) { intro = GAME_CONFIG.l4.intro; icon = "💀"; }
+  else { intro = GAME_CONFIG.l5.intro; icon = "👑"; }
   tracker.introTimer += dt;
   if (dom.tutorialBanner) {
     dom.tutorialBanner.classList.remove("is-hidden");
@@ -2433,6 +2779,7 @@ function update(deltaTimeSeconds) {
 
   updateTutorialHints(dt);
   updateIntroCallout(dt);
+  updateCollapseWaves(dt);
 
   const p = gameState.player;
   const a = gameState.arena;
@@ -2445,6 +2792,7 @@ function update(deltaTimeSeconds) {
     updatePickups(dt);
     updateMovingWalls(dt);
     updateLasers(dt);
+    updateRotators(dt);
     updateSafePadsAndFloors(dt);
     recomputeTracker();
     renderHud();
@@ -2466,6 +2814,7 @@ function update(deltaTimeSeconds) {
 
   updateMovingWalls(dt);
   updateLasers(dt);
+  updateRotators(dt);
   updateSafePadsAndFloors(dt);
 
   rebuildSpatialGrid();
@@ -2584,6 +2933,7 @@ function onStateEnter(newState) {
     case GameStateEnum.MENU:
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
+      if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
       break;
@@ -2594,6 +2944,7 @@ function onStateEnter(newState) {
     case GameStateEnum.PAUSED:
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
+      if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
       break;
@@ -2602,6 +2953,7 @@ function onStateEnter(newState) {
     case GameStateEnum.VICTORY:
       dom.hud.classList.add("is-hidden");
       dom.dangerBanner.classList.add("is-hidden");
+      if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
       hideTutorialBanner();
       showMenu();
       break;
@@ -2614,11 +2966,13 @@ function startSessionAtLevel(levelId) {
   resetTrackerForLevel(levelId);
   resetWorldForLevel(levelId);
   buildPickupsForLevel(levelId, gameState.arena);
+  if (dom.finalSurgeBanner) dom.finalSurgeBanner.classList.add("is-hidden");
   GameState.enter(GameStateEnum.PLAYING);
   const suffix = isTutorialLevel(levelId) ? " (Training)"
     : isShiftingLevel(levelId) ? " (Shifting Walls)"
     : isHazardZoneLevel(levelId) ? " (Hazard Zone)"
-    : isSurvivalLevel(levelId) ? " (Survival)" : "";
+    : isSurvivalLevel(levelId) ? " (Survival)"
+    : isUltimateLevel(levelId) ? " (ULTIMATE)" : "";
   updateStatus("Playing • Level " + levelId + suffix, "is-ready");
 }
 
@@ -2643,13 +2997,16 @@ function resetWorldForLevel(levelId) {
   gameState.floorHazards = [];
   gameState.safePads = [];
   gameState.healthPacks = [];
+  gameState.rotators = [];
   gameState.safePadActiveTimer = 0;
   gameState.lastFloorHazardTick = 0;
   gameState.lastSpikeTick = 0;
   gameState.lastLaserTick = 0;
   gameState.lastHealthPackTick = 0;
+  gameState.lastRotatorTick = 0;
   buildObstaclesForLevel(levelId, arena);
   buildMovingWallsForLevel(levelId, arena);
+  buildRotatorsForLevel(levelId, arena);
   buildHazardZoneForLevel(levelId, arena);
   rebuildSpatialGrid();
 
@@ -2658,11 +3015,13 @@ function resetWorldForLevel(levelId) {
   const isL2 = isShiftingLevel(levelId);
   const isL3 = isHazardZoneLevel(levelId);
   const isL4 = isSurvivalLevel(levelId);
+  const isL5 = isUltimateLevel(levelId);
   let baseRate;
   if (isTut) baseRate = GAME_CONFIG.tutorial.baseShrinkRate;
   else if (isL2) baseRate = GAME_CONFIG.l2.baseShrinkRate;
   else if (isL3) baseRate = GAME_CONFIG.l3.baseShrinkRate;
   else if (isL4) baseRate = GAME_CONFIG.l4.baseShrinkRate;
+  else if (isL5) baseRate = GAME_CONFIG.l5.baseShrinkRate;
   else {
     baseRate = appState.shrinkSpeed;
     if (level && level.shrinkRate > 0) baseRate = Math.max(level.shrinkRate, appState.shrinkSpeed);
@@ -2697,12 +3056,14 @@ function triggerLevelComplete() {
   const isL2 = isShiftingLevel(levelId);
   const isL3 = isHazardZoneLevel(levelId);
   const isL4 = isSurvivalLevel(levelId);
+  const isL5 = isUltimateLevel(levelId);
 
   if (!tracker.scoredLevels.has(levelId)) {
     const level = LEVELS.find((l) => l.id === levelId);
     const timeLeft = Math.max(0, tracker.remainingSeconds);
     const health = Math.max(0, Math.round(tracker.health));
-    const clearBonus = level ? GAME_CONFIG.scoring.levelClearBonus : 0;
+    let clearBonus = level ? GAME_CONFIG.scoring.levelClearBonus : 0;
+    if (isL5) clearBonus = GAME_CONFIG.scoring.ultimateClearBonus;
     const healthBonus = health * GAME_CONFIG.scoring.healthBonus;
     const timeBonus = Math.round(timeLeft * GAME_CONFIG.scoring.timeBonusPerSecond);
     const total = clearBonus + healthBonus + timeBonus;
@@ -2717,6 +3078,13 @@ function triggerLevelComplete() {
   const nextId = levelId + 1;
   if (LEVELS.find((l) => l.id === nextId)) appState.unlockedLevelIds.add(nextId);
   const health = Math.max(0, Math.round(tracker.health));
+
+  // If ultimate is the last playable level in the real game (id 5 of 5), go straight to victory
+  if (isL5) {
+    // Trigger victory directly
+    triggerVictory();
+    return;
+  }
 
   if (dom.levelCompleteTitle) {
     dom.levelCompleteTitle.textContent = isTut ? "Training Complete!" : "Level Complete";
@@ -2739,7 +3107,7 @@ function triggerLevelComplete() {
   if (dom.bonusValue) dom.bonusValue.textContent = "+" + tracker.lastLevelBonus;
   recomputeTracker();
   renderHud();
-  if (levelId >= LEVELS.length) { triggerVictory(); return; }
+  if (levelId >= LEVELS.length - 1) { triggerVictory(); return; }
   GameState.enter(GameStateEnum.LEVEL_COMPLETE);
   showScreen("levelcomplete", false);
   updateStatus(isTut ? "Training Complete" : "Level Complete", "is-ready");
@@ -2758,13 +3126,40 @@ function triggerVictory() {
   if (dom.victoryScore) dom.victoryScore.textContent = String(tracker.score);
   if (dom.victoryTime) dom.victoryTime.textContent = tracker.elapsedSeconds.toFixed(1) + "s";
   if (dom.victoryHealth) dom.victoryHealth.textContent = String(Math.round(tracker.health));
-  if (dom.victoryLevels) dom.victoryLevels.textContent = tracker.levelsCompleted + "/" + tracker.totalLevels;
+  if (dom.victoryLevels) dom.victoryLevels.textContent = tracker.levelsCompleted + "/5";
   if (dom.victoryNewRecord) dom.victoryNewRecord.classList.toggle("is-hidden", !result.isNewRecord);
+  if (dom.victorySubtitle) {
+    dom.victorySubtitle.textContent = "You are the ARENA MASTER! All 5 arenas conquered.";
+  }
   refreshMenuHighscore();
   GameState.enter(GameStateEnum.VICTORY);
   showScreen("victory", false);
-  updateStatus("Victory!", "is-ready");
+  updateStatus("ARENA MASTER — Victory!", "is-ready");
   playVictorySound();
+  spawnVictoryParticles();
+}
+
+/* ==========================================================================
+   PHASE 12: VICTORY PARTICLES
+   ========================================================================== */
+
+function spawnVictoryParticles() {
+  if (!dom.victoryParticles) return;
+  dom.victoryParticles.innerHTML = "";
+  const colors = ["#fbbf24", "#f43f5e", "#38bdf8", "#34d399", "#a855f7", "#f472b6"];
+  for (let i = 0; i < 42; i++) {
+    const el = document.createElement("div");
+    el.className = "victory-particle";
+    el.style.left = Math.random() * 100 + "%";
+    el.style.top = "-20px";
+    el.style.backgroundColor = colors[Math.floor(Math.random() * colors.length)];
+    el.style.animationDelay = (Math.random() * 2) + "s";
+    el.style.animationDuration = (2 + Math.random() * 2) + "s";
+    el.style.width = (4 + Math.random() * 6) + "px";
+    el.style.height = el.style.width;
+    el.style.boxShadow = "0 0 10px currentColor";
+    dom.victoryParticles.appendChild(el);
+  }
 }
 
 function submitRunToHighScores() {
@@ -2785,10 +3180,12 @@ function renderHud() {
   dom.hudLevel.textContent = String(tracker.currentLevel);
   const isL3 = isHazardZoneLevel(tracker.currentLevel);
   const isL4 = isSurvivalLevel(tracker.currentLevel);
+  const isL5 = isUltimateLevel(tracker.currentLevel);
   if (dom.hudLevelItem) {
     dom.hudLevelItem.classList.toggle("is-high", tracker.currentLevel >= 4);
     dom.hudLevelItem.classList.toggle("is-hazard", isL3);
     dom.hudLevelItem.classList.toggle("is-survival", isL4);
+    dom.hudLevelItem.classList.toggle("is-ultimate", isL5);
   }
   const displayScore = Math.round(tracker.displayScore);
   if (dom.hudScore) dom.hudScore.textContent = String(displayScore);
@@ -2907,6 +3304,7 @@ function renderLevelGrid() {
     let extra = "";
     if (isHazardZoneLevel(level.id)) extra = " is-hazard";
     if (isSurvivalLevel(level.id)) extra = " is-survival";
+    if (isUltimateLevel(level.id)) extra = " is-ultimate";
     card.className = "level-card" + (unlocked ? "" : " is-locked") + extra;
     card.disabled = !unlocked;
     card.dataset.levelId = String(level.id);
@@ -2926,6 +3324,7 @@ function renderLevelGrid() {
     else if (level.isShifting) tag = " • Moving walls";
     else if (level.isHazardZone) tag = " • Hazards";
     else if (level.isSurvival) tag = " • Survival";
+    else if (level.isUltimate) tag = " • FINAL";
     meta.textContent = level.timeLimitSeconds + "s" + tag;
 
     card.appendChild(num); card.appendChild(name); card.appendChild(meta);
@@ -2954,6 +3353,7 @@ function showScreen(name, pushHistory = true) {
   appState.currentScreen = name;
   if (name === "leaderboard") renderLeaderboard();
   if (name === "levels") renderLevelGrid();
+  if (name === "victory") spawnVictoryParticles();
   const firstBtn = target.querySelector(".menu-btn, .level-card");
   if (firstBtn) window.setTimeout(() => firstBtn.focus({ preventScroll: true }), 80);
 }
@@ -3005,6 +3405,10 @@ function playVictorySound() {
   playBeep(523, 0.12, "sine", 0.06);
   window.setTimeout(() => playBeep(659, 0.12, "sine", 0.06), 120);
   window.setTimeout(() => playBeep(784, 0.2, "sine", 0.06), 240);
+}
+function playCollapseSound() {
+  playBeep(80, 0.5, "sawtooth", 0.09);
+  window.setTimeout(() => playBeep(60, 0.4, "square", 0.07), 100);
 }
 
 /* ==========================================================================
@@ -3136,6 +3540,7 @@ function cacheDom() {
   dom.pauseBtn = document.getElementById("pauseBtn");
   dom.damageFlash = document.getElementById("damageFlash");
   dom.dangerBanner = document.getElementById("dangerBanner");
+  dom.finalSurgeBanner = document.getElementById("finalSurgeBanner");
   dom.menuHighscoreValue = document.getElementById("menuHighscoreValue");
   dom.levelGrid = document.getElementById("levelGrid");
   dom.leaderboardList = document.getElementById("leaderboardList");
@@ -3171,6 +3576,8 @@ function cacheDom() {
   dom.victoryHealth = document.getElementById("victoryHealth");
   dom.victoryLevels = document.getElementById("victoryLevels");
   dom.victoryNewRecord = document.getElementById("victoryNewRecord");
+  dom.victorySubtitle = document.getElementById("victorySubtitle");
+  dom.victoryParticles = document.getElementById("victoryParticles");
   dom.tutorialBanner = document.getElementById("tutorialBanner");
   dom.tutorialTitle = document.getElementById("tutorialTitle");
   dom.tutorialHint = document.getElementById("tutorialHint");
@@ -3375,6 +3782,7 @@ function gameLoop(timestamp) {
     updateFeedbackTimers(deltaTimeSeconds);
     updateMovingWalls(deltaTimeSeconds);
     updateLasers(deltaTimeSeconds);
+    updateRotators(deltaTimeSeconds);
     recomputeTracker();
     renderHud();
   }
@@ -3432,9 +3840,11 @@ function initializeGameState() {
   gameState.floorHazards = [];
   gameState.safePads = [];
   gameState.healthPacks = [];
+  gameState.rotators = [];
   gameState.pickups = [];
   buildObstaclesForLevel(tracker.currentLevel, arena);
   buildMovingWallsForLevel(tracker.currentLevel, arena);
+  buildRotatorsForLevel(tracker.currentLevel, arena);
   buildHazardZoneForLevel(tracker.currentLevel, arena);
   resetTrackerForSession();
   resetTrackerForLevel(tracker.currentLevel);
