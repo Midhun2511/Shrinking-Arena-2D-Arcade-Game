@@ -1527,3 +1527,62 @@ body {
   contain: layout paint;
   will-change: transform;
 }
+/* ==========================================================================
+   PHASE 17: PAUSE / RESTART / GAME OVER
+   ========================================================================== */
+
+/* Pause stats row */
+.pause-stats {
+  display: flex;
+  justify-content: center;
+  gap: 1rem;
+  margin: 1.25rem 0;
+  padding: 0.9rem;
+  background: rgba(15, 23, 42, 0.55);
+  border-radius: 12px;
+  border: 1px solid rgba(56, 189, 248, 0.18);
+}
+
+.pause-stats .stat-block {
+  flex: 1;
+  text-align: center;
+  padding: 0.4rem 0.25rem;
+}
+
+/* Confirm dialog panel */
+.menu-panel--confirm {
+  border-color: rgba(251, 191, 36, 0.55);
+  box-shadow: 0 0 40px rgba(251, 191, 36, 0.18);
+  max-width: 460px;
+}
+
+.screen-title--confirm {
+  color: #fbbf24;
+  text-shadow: 0 0 24px rgba(251, 191, 36, 0.5);
+  font-size: clamp(1.4rem, 3vw, 1.8rem);
+}
+
+#screen-confirm .gameover-reason {
+  text-align: center;
+  margin: 1rem 0 1.5rem;
+  color: #cbd5e1;
+  line-height: 1.5;
+}
+
+/* Paused canvas dim */
+#gameCanvas.is-paused {
+  filter: brightness(0.6) saturate(0.7);
+  transition: filter 0.2s ease;
+}
+
+/* Confirm panel pulse */
+@keyframes confirmPulse {
+  0%, 100% { border-color: rgba(251, 191, 36, 0.55); }
+  50% { border-color: rgba(251, 191, 36, 0.95); box-shadow: 0 0 30px rgba(251, 191, 36, 0.3); }
+}
+.menu-panel--confirm { animation: confirmPulse 1.8s ease-in-out infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-panel--confirm { animation: none; }
+  #gameCanvas.is-paused { transition: none; }
+}

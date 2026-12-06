@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 15</title>
+  <title>Shrinking Arena — Phase 17</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -23,6 +23,7 @@
       <div id="menuOverlay" class="menu-overlay">
         <canvas id="menuBgCanvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
 
+        <!-- MAIN -->
         <div id="screen-main" class="menu-screen is-active" data-screen="main">
           <div class="menu-panel">
             <div class="menu-logo-wrap">
@@ -61,11 +62,12 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v15.0</span>
+              <span class="menu-version">v17.0</span>
             </div>
           </div>
         </div>
 
+        <!-- LEVELS -->
         <div id="screen-levels" class="menu-screen" data-screen="levels">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">Level Selection</h2>
@@ -80,6 +82,7 @@
           </div>
         </div>
 
+        <!-- LEADERBOARD -->
         <div id="screen-leaderboard" class="menu-screen" data-screen="leaderboard">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">High Scores</h2>
@@ -98,190 +101,126 @@
           </div>
         </div>
 
+        <!-- INSTRUCTIONS -->
         <div id="screen-instructions" class="menu-screen" data-screen="instructions">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">Instructions</h2>
             <div class="info-list">
-              <div class="info-item">
-                <span class="key-badge">W A S D</span>
-                <span class="info-text">Move your player around the arena</span>
-              </div>
-              <div class="info-item">
-                <span class="key-badge">↑ ↓ ← →</span>
-                <span class="info-text">Arrow keys also move the player</span>
-              </div>
-              <div class="info-item">
-                <span class="key-badge">ESC</span>
-                <span class="info-text">Pause / return to menu</span>
-              </div>
-              <div class="info-item">
-                <span class="key-badge">ENTER</span>
-                <span class="info-text">Confirm menu selection</span>
-              </div>
-              <div class="info-item">
-                <span class="key-badge">TAB</span>
-                <span class="info-text">Navigate menu buttons</span>
-              </div>
+              <div class="info-item"><span class="key-badge">W A S D</span><span class="info-text">Move your player around the arena</span></div>
+              <div class="info-item"><span class="key-badge">↑ ↓ ← →</span><span class="info-text">Arrow keys also move the player</span></div>
+              <div class="info-item"><span class="key-badge">ESC / P</span><span class="info-text">Pause / resume / return to menu</span></div>
+              <div class="info-item"><span class="key-badge">ENTER</span><span class="info-text">Confirm menu selection</span></div>
+              <div class="info-item"><span class="key-badge">TAB</span><span class="info-text">Navigate menu buttons</span></div>
             </div>
             <div class="info-tip">
               <strong>Scoring:</strong> Earn +10/s while surviving. Collect <strong>gold orbs</strong> for +50 base, multiplied by your combo (up to ×5). Chain pickups within 2.5s to build a streak. Clear a level for a flat 250 bonus plus health &amp; time rewards.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Power-Ups (Levels 3–5):</strong> <strong>🟢 GREEN</strong> = +35 HP. <strong>🔵 BLUE</strong> = 6s shield. <strong>🟡 YELLOW</strong> = 8s ×1.5 speed. <strong>🟣 PURPLE</strong> = 10s ×2 score. <strong>🟠 ORANGE</strong> = 5s slower shrink. All effects are temporary — collect them strategically!
+              <strong>Power-Ups (Levels 3–5):</strong> <strong>🟢 GREEN</strong> = +35 HP. <strong>🔵 BLUE</strong> = 6s shield. <strong>🟡 YELLOW</strong> = 8s ×1.5 speed. <strong>🟣 PURPLE</strong> = 10s ×2 score. <strong>🟠 ORANGE</strong> = 5s slower shrink.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Enemies (Levels 3–5):</strong> <strong>DRONES</strong> chase you. <strong>SENTRIES</strong> patrol. <strong>HUNTERS</strong> predict your movement. <strong>WANDERERS</strong> drift erratically. They fade in over 0.8s. Green safe pads make you invincible!
+              <strong>Enemies (Levels 3–5):</strong> <strong>DRONES</strong> chase you. <strong>SENTRIES</strong> patrol. <strong>HUNTERS</strong> predict your movement. <strong>WANDERERS</strong> drift erratically.
             </div>
             <div class="info-tip info-tip--warning">
-              <strong>Ultimate Arena (Level 5):</strong> The final gauntlet — 3 collapse waves, rotating spike bars, paired lasers, moving walls, toxic floor, AND enemies. Survive 60 seconds to become ARENA MASTER.
-            </div>
-            <div class="info-tip info-tip--warning">
-              <strong>Survival Challenge (Level 4):</strong> Compact arena with six moving walls, lasers, toxic floor, enemies, and health packs. Safe pads grant protection and regen.
-            </div>
-            <div class="info-tip info-tip--warning">
-              <strong>Hazard Zone (Level 3):</strong> Spikes, lasers, toxic floor, and enemies. Red lasers sweep — time your dodge!
+              <strong>Ultimate Arena (Level 5):</strong> 3 collapse waves, rotating spike bars, paired lasers, moving walls, toxic floor, AND enemies. Survive 60 seconds to become ARENA MASTER.
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
-                <span class="menu-btn-icon">←</span>
-                <span class="menu-btn-label">Back</span>
+                <span class="menu-btn-icon">←</span><span class="menu-btn-label">Back</span>
               </button>
             </div>
           </div>
         </div>
 
+        <!-- SETTINGS -->
         <div id="screen-settings" class="menu-screen" data-screen="settings">
           <div class="menu-panel menu-panel--wide">
             <h2 class="screen-title">Settings</h2>
             <div class="settings-list">
               <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">Sound Effects</span>
-                  <span class="setting-desc">Menu clicks and game audio</span>
-                </div>
-                <button id="soundToggleSettings" class="toggle-switch" data-action="sound" aria-pressed="true">
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="setting-label"><span class="setting-name">Sound Effects</span><span class="setting-desc">Menu clicks and game audio</span></div>
+                <button id="soundToggleSettings" class="toggle-switch" data-action="sound" aria-pressed="true"><span class="toggle-knob"></span></button>
               </div>
               <div class="setting-row setting-row--column">
-                <div class="setting-label setting-label--full">
-                  <span class="setting-name">SFX Volume</span>
-                  <span id="sfxVolumeLabel" class="setting-desc">70%</span>
-                </div>
-                <input id="sfxVolumeSlider" class="speed-slider volume-slider" type="range" min="0" max="100" step="5" value="70"
-                  aria-label="Sound effects volume" />
-                <div class="speed-marks">
-                  <span>Mute</span><span>Mid</span><span>Max</span>
-                </div>
+                <div class="setting-label setting-label--full"><span class="setting-name">SFX Volume</span><span id="sfxVolumeLabel" class="setting-desc">70%</span></div>
+                <input id="sfxVolumeSlider" class="speed-slider volume-slider" type="range" min="0" max="100" step="5" value="70" aria-label="Sound effects volume" />
+                <div class="speed-marks"><span>Mute</span><span>Mid</span><span>Max</span></div>
               </div>
               <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">Menu Music</span>
-                  <span class="setting-desc">Ambient background music</span>
-                </div>
-                <button id="musicToggleSettings" class="toggle-switch" data-action="music" aria-pressed="false">
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="setting-label"><span class="setting-name">Menu Music</span><span class="setting-desc">Ambient background music</span></div>
+                <button id="musicToggleSettings" class="toggle-switch" data-action="music" aria-pressed="false"><span class="toggle-knob"></span></button>
               </div>
               <div class="setting-row setting-row--column">
-                <div class="setting-label setting-label--full">
-                  <span class="setting-name">Music Volume</span>
-                  <span id="musicVolumeLabel" class="setting-desc">45%</span>
-                </div>
-                <input id="musicVolumeSlider" class="speed-slider volume-slider" type="range" min="0" max="100" step="5" value="45"
-                  aria-label="Music volume" />
-                <div class="speed-marks">
-                  <span>Mute</span><span>Mid</span><span>Max</span>
-                </div>
+                <div class="setting-label setting-label--full"><span class="setting-name">Music Volume</span><span id="musicVolumeLabel" class="setting-desc">45%</span></div>
+                <input id="musicVolumeSlider" class="speed-slider volume-slider" type="range" min="0" max="100" step="5" value="45" aria-label="Music volume" />
+                <div class="speed-marks"><span>Mute</span><span>Mid</span><span>Max</span></div>
               </div>
               <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">Show FPS</span>
-                  <span class="setting-desc">Display performance counter</span>
-                </div>
-                <button id="fpsToggleSettings" class="toggle-switch" data-action="fps" aria-pressed="false">
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="setting-label"><span class="setting-name">Show FPS</span><span class="setting-desc">Display performance counter</span></div>
+                <button id="fpsToggleSettings" class="toggle-switch" data-action="fps" aria-pressed="false"><span class="toggle-knob"></span></button>
               </div>
               <div class="setting-row setting-row--column">
-                <div class="setting-label setting-label--full">
-                  <span class="setting-name">Movement Speed</span>
-                  <span id="speedValueLabel" class="setting-desc">230 px/s</span>
-                </div>
-                <input id="speedSlider" class="speed-slider" type="range" min="120" max="380" step="10" value="230"
-                  aria-label="Player movement speed" />
-                <div class="speed-marks">
-                  <span>Slow</span><span>Normal</span><span>Fast</span>
-                </div>
+                <div class="setting-label setting-label--full"><span class="setting-name">Movement Speed</span><span id="speedValueLabel" class="setting-desc">230 px/s</span></div>
+                <input id="speedSlider" class="speed-slider" type="range" min="120" max="380" step="10" value="230" aria-label="Player movement speed" />
+                <div class="speed-marks"><span>Slow</span><span>Normal</span><span>Fast</span></div>
               </div>
               <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">Player Animation</span>
-                  <span class="setting-desc">Thruster pulse &amp; rotation effects</span>
-                </div>
-                <button id="animToggleSettings" class="toggle-switch" data-action="anim" aria-pressed="true">
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="setting-label"><span class="setting-name">Player Animation</span><span class="setting-desc">Thruster pulse &amp; rotation effects</span></div>
+                <button id="animToggleSettings" class="toggle-switch" data-action="anim" aria-pressed="true"><span class="toggle-knob"></span></button>
               </div>
               <div class="setting-row setting-row--column">
-                <div class="setting-label setting-label--full">
-                  <span class="setting-name">Arena Shrink Speed</span>
-                  <span id="shrinkValueLabel" class="setting-desc">8 px/s per side</span>
-                </div>
-                <input id="shrinkSlider" class="speed-slider shrink-slider" type="range" min="2" max="24" step="1" value="8"
-                  aria-label="Arena shrink speed" />
-                <div class="speed-marks">
-                  <span>Gentle</span><span>Normal</span><span>Brutal</span>
-                </div>
+                <div class="setting-label setting-label--full"><span class="setting-name">Arena Shrink Speed</span><span id="shrinkValueLabel" class="setting-desc">8 px/s per side</span></div>
+                <input id="shrinkSlider" class="speed-slider shrink-slider" type="range" min="2" max="24" step="1" value="8" aria-label="Arena shrink speed" />
+                <div class="speed-marks"><span>Gentle</span><span>Normal</span><span>Brutal</span></div>
               </div>
               <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">Shrink Warnings</span>
-                  <span class="setting-desc">Flash red before speed increases</span>
-                </div>
-                <button id="warnToggleSettings" class="toggle-switch" data-action="warn" aria-pressed="true">
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="setting-label"><span class="setting-name">Shrink Warnings</span><span class="setting-desc">Flash red before speed increases</span></div>
+                <button id="warnToggleSettings" class="toggle-switch" data-action="warn" aria-pressed="true"><span class="toggle-knob"></span></button>
               </div>
               <div class="setting-row">
-                <div class="setting-label">
-                  <span class="setting-name">Collision Debug</span>
-                  <span class="setting-desc">Show hitboxes and spatial grid</span>
-                </div>
-                <button id="debugToggleSettings" class="toggle-switch" data-action="debug" aria-pressed="false">
-                  <span class="toggle-knob"></span>
-                </button>
+                <div class="setting-label"><span class="setting-name">Collision Debug</span><span class="setting-desc">Show hitboxes and spatial grid</span></div>
+                <button id="debugToggleSettings" class="toggle-switch" data-action="debug" aria-pressed="false"><span class="toggle-knob"></span></button>
               </div>
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
-                <span class="menu-btn-icon">←</span>
-                <span class="menu-btn-label">Back</span>
+                <span class="menu-btn-icon">←</span><span class="menu-btn-label">Back</span>
               </button>
             </div>
           </div>
         </div>
 
+        <!-- PAUSE -->
         <div id="screen-pause" class="menu-screen" data-screen="pause">
           <div class="menu-panel">
             <h2 class="screen-title">Paused</h2>
+            <p class="screen-subtitle" id="pauseSubtitle">Level 1 — Training</p>
+            <div class="pause-stats" id="pauseStats">
+              <div class="stat-block"><span class="stat-label">SCORE</span><span class="stat-value" id="pauseScore">0</span></div>
+              <div class="stat-block"><span class="stat-label">TIME LEFT</span><span class="stat-value" id="pauseTimeLeft">0.0s</span></div>
+              <div class="stat-block"><span class="stat-label">HEALTH</span><span class="stat-value" id="pauseHealth">100</span></div>
+            </div>
             <nav class="menu-nav" aria-label="Pause menu">
               <button class="menu-btn menu-btn--primary" data-action="resume" data-nav>
-                <span class="menu-btn-icon">▶</span>
-                <span class="menu-btn-label">Resume</span>
+                <span class="menu-btn-icon">▶</span><span class="menu-btn-label">Resume</span>
               </button>
-              <button class="menu-btn" data-action="restart" data-nav>
-                <span class="menu-btn-icon">↻</span>
-                <span class="menu-btn-label">Restart</span>
+              <button class="menu-btn" data-action="restartlevel" data-nav>
+                <span class="menu-btn-icon">↻</span><span class="menu-btn-label">Restart Level</span>
+              </button>
+              <button class="menu-btn" data-action="restartgame" data-nav>
+                <span class="menu-btn-icon">⟲</span><span class="menu-btn-label">Restart Game</span>
+              </button>
+              <button class="menu-btn" data-action="settings" data-nav>
+                <span class="menu-btn-icon">⚙</span><span class="menu-btn-label">Settings</span>
               </button>
               <button class="menu-btn" data-action="mainmenu" data-nav>
-                <span class="menu-btn-icon">⌂</span>
-                <span class="menu-btn-label">Main Menu</span>
+                <span class="menu-btn-icon">⌂</span><span class="menu-btn-label">Main Menu</span>
               </button>
             </nav>
           </div>
         </div>
 
+        <!-- LEVEL COMPLETE -->
         <div id="screen-levelcomplete" class="menu-screen" data-screen="levelcomplete">
           <div class="menu-panel menu-panel--success">
             <h2 class="screen-title screen-title--success" id="levelCompleteTitle">Level Complete</h2>
@@ -294,18 +233,9 @@
               </div>
             </div>
             <div class="gameover-stats">
-              <div class="stat-block stat-block--success">
-                <span class="stat-label">SCORE</span>
-                <span class="stat-value" id="levelCompleteScore">0</span>
-              </div>
-              <div class="stat-block stat-block--success">
-                <span class="stat-label">TIME</span>
-                <span class="stat-value" id="levelCompleteTime">0.0s</span>
-              </div>
-              <div class="stat-block stat-block--success">
-                <span class="stat-label">HEALTH</span>
-                <span class="stat-value" id="levelCompleteHealth">100</span>
-              </div>
+              <div class="stat-block stat-block--success"><span class="stat-label">SCORE</span><span class="stat-value" id="levelCompleteScore">0</span></div>
+              <div class="stat-block stat-block--success"><span class="stat-label">TIME</span><span class="stat-value" id="levelCompleteTime">0.0s</span></div>
+              <div class="stat-block stat-block--success"><span class="stat-label">HEALTH</span><span class="stat-value" id="levelCompleteHealth">100</span></div>
             </div>
             <div class="bonus-breakdown" id="levelCompleteBreakdown">
               <div class="bonus-line"><span>Level Clear</span><span id="breakClear">+0</span></div>
@@ -315,56 +245,49 @@
             </div>
             <nav class="menu-nav" aria-label="Level complete menu">
               <button class="menu-btn menu-btn--primary" data-action="nextlevel" data-nav>
-                <span class="menu-btn-icon">▶</span>
-                <span class="menu-btn-label">Next Level</span>
+                <span class="menu-btn-icon">▶</span><span class="menu-btn-label">Next Level</span>
               </button>
-              <button class="menu-btn" data-action="restart" data-nav>
-                <span class="menu-btn-icon">↻</span>
-                <span class="menu-btn-label">Replay</span>
+              <button class="menu-btn" data-action="restartlevel" data-nav>
+                <span class="menu-btn-icon">↻</span><span class="menu-btn-label">Replay Level</span>
+              </button>
+              <button class="menu-btn" data-action="restartgame" data-nav>
+                <span class="menu-btn-icon">⟲</span><span class="menu-btn-label">Restart Game</span>
               </button>
               <button class="menu-btn" data-action="mainmenu" data-nav>
-                <span class="menu-btn-icon">⌂</span>
-                <span class="menu-btn-label">Main Menu</span>
+                <span class="menu-btn-icon">⌂</span><span class="menu-btn-label">Main Menu</span>
               </button>
             </nav>
           </div>
         </div>
 
+        <!-- GAME OVER -->
         <div id="screen-gameover" class="menu-screen" data-screen="gameover">
           <div class="menu-panel menu-panel--gameover">
             <h2 class="screen-title screen-title--danger">Game Over</h2>
             <p class="gameover-reason" id="gameoverReason">You were caught in the danger zone.</p>
             <div class="gameover-stats">
-              <div class="stat-block">
-                <span class="stat-label">FINAL SCORE</span>
-                <span class="stat-value" id="gameoverScore">0</span>
-              </div>
-              <div class="stat-block">
-                <span class="stat-label">TIME</span>
-                <span class="stat-value" id="gameoverTime">0.0s</span>
-              </div>
-              <div class="stat-block">
-                <span class="stat-label">LEVEL</span>
-                <span class="stat-value" id="gameoverLevel">1</span>
-              </div>
+              <div class="stat-block"><span class="stat-label">FINAL SCORE</span><span class="stat-value" id="gameoverScore">0</span></div>
+              <div class="stat-block"><span class="stat-label">TIME</span><span class="stat-value" id="gameoverTime">0.0s</span></div>
+              <div class="stat-block"><span class="stat-label">LEVEL</span><span class="stat-value" id="gameoverLevel">1</span></div>
             </div>
             <div class="new-record-banner is-hidden" id="gameoverNewRecord">
-              <span class="new-record-icon">★</span>
-              <span>NEW HIGH SCORE!</span>
+              <span class="new-record-icon">★</span><span>NEW HIGH SCORE!</span>
             </div>
             <nav class="menu-nav" aria-label="Game over menu">
-              <button class="menu-btn menu-btn--primary" data-action="restart" data-nav>
-                <span class="menu-btn-icon">↻</span>
-                <span class="menu-btn-label">Try Again</span>
+              <button class="menu-btn menu-btn--primary" data-action="restartlevel" data-nav>
+                <span class="menu-btn-icon">↻</span><span class="menu-btn-label">Retry Level</span>
+              </button>
+              <button class="menu-btn" data-action="restartgame" data-nav>
+                <span class="menu-btn-icon">⟲</span><span class="menu-btn-label">Restart Game</span>
               </button>
               <button class="menu-btn" data-action="mainmenu" data-nav>
-                <span class="menu-btn-icon">⌂</span>
-                <span class="menu-btn-label">Main Menu</span>
+                <span class="menu-btn-icon">⌂</span><span class="menu-btn-label">Main Menu</span>
               </button>
             </nav>
           </div>
         </div>
 
+        <!-- VICTORY -->
         <div id="screen-victory" class="menu-screen" data-screen="victory">
           <div class="menu-panel menu-panel--victory">
             <div id="victoryParticles" class="victory-particles" aria-hidden="true"></div>
@@ -375,31 +298,35 @@
               <span class="victory-score" id="victoryScore">0</span>
             </div>
             <div class="gameover-stats">
-              <div class="stat-block stat-block--victory">
-                <span class="stat-label">TOTAL TIME</span>
-                <span class="stat-value" id="victoryTime">0.0s</span>
-              </div>
-              <div class="stat-block stat-block--victory">
-                <span class="stat-label">HEALTH LEFT</span>
-                <span class="stat-value" id="victoryHealth">100</span>
-              </div>
-              <div class="stat-block stat-block--victory">
-                <span class="stat-label">LEVELS</span>
-                <span class="stat-value" id="victoryLevels">5/5</span>
-              </div>
+              <div class="stat-block stat-block--victory"><span class="stat-label">TOTAL TIME</span><span class="stat-value" id="victoryTime">0.0s</span></div>
+              <div class="stat-block stat-block--victory"><span class="stat-label">HEALTH LEFT</span><span class="stat-value" id="victoryHealth">100</span></div>
+              <div class="stat-block stat-block--victory"><span class="stat-label">LEVELS</span><span class="stat-value" id="victoryLevels">5/5</span></div>
             </div>
             <div class="new-record-banner is-hidden" id="victoryNewRecord">
-              <span class="new-record-icon">★</span>
-              <span>NEW HIGH SCORE!</span>
+              <span class="new-record-icon">★</span><span>NEW HIGH SCORE!</span>
             </div>
             <nav class="menu-nav" aria-label="Victory menu">
-              <button class="menu-btn menu-btn--primary" data-action="restart" data-nav>
-                <span class="menu-btn-icon">↻</span>
-                <span class="menu-btn-label">Play Again</span>
+              <button class="menu-btn menu-btn--primary" data-action="restartgame" data-nav>
+                <span class="menu-btn-icon">⟲</span><span class="menu-btn-label">Play Again</span>
               </button>
               <button class="menu-btn" data-action="mainmenu" data-nav>
-                <span class="menu-btn-icon">⌂</span>
-                <span class="menu-btn-label">Main Menu</span>
+                <span class="menu-btn-icon">⌂</span><span class="menu-btn-label">Main Menu</span>
+              </button>
+            </nav>
+          </div>
+        </div>
+
+        <!-- CONFIRM -->
+        <div id="screen-confirm" class="menu-screen" data-screen="confirm">
+          <div class="menu-panel menu-panel--confirm">
+            <h2 class="screen-title screen-title--confirm" id="confirmTitle">Are you sure?</h2>
+            <p class="gameover-reason" id="confirmMessage">This will discard your current run.</p>
+            <nav class="menu-nav" aria-label="Confirmation">
+              <button class="menu-btn menu-btn--primary" data-action="confirm-yes" data-nav>
+                <span class="menu-btn-icon">✓</span><span class="menu-btn-label" id="confirmYesLabel">Yes, restart</span>
+              </button>
+              <button class="menu-btn" data-action="confirm-no" data-nav>
+                <span class="menu-btn-icon">✕</span><span class="menu-btn-label">Cancel</span>
               </button>
             </nav>
           </div>
