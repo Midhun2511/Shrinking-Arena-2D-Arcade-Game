@@ -5,7 +5,12 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Shrinking Arena — a 2D HTML5 Canvas arcade survival game. Survive the collapse across five arenas." />
   <meta name="theme-color" content="#0f172a" />
-  <title>Shrinking Arena — Phase 19</title>
+  <meta name="author" content="Shrinking Arena Team" />
+  <meta property="og:title" content="Shrinking Arena" />
+  <meta property="og:description" content="Survive the collapse across five arenas in this fast-paced arcade survival game." />
+  <meta property="og:type" content="website" />
+  <title>Shrinking Arena — Survive the Collapse</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><rect width='100' height='100' rx='20' fill='%230f172a'/><rect x='25' y='25' width='50' height='50' rx='8' fill='none' stroke='%2338bdf8' stroke-width='4'/><circle cx='50' cy='50' r='8' fill='%2360a5fa'/></svg>" />
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -22,9 +27,7 @@
         Your browser does not support HTML5 Canvas.
       </canvas>
 
-      <!-- ============================================================
-           MENU OVERLAY — all menu screens live here
-           ============================================================ -->
+      <!-- MENU OVERLAY -->
       <div id="menuOverlay" class="menu-overlay">
         <canvas id="menuBgCanvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
 
@@ -32,7 +35,41 @@
         <div id="screen-main" class="menu-screen is-active" data-screen="main">
           <div class="menu-panel">
             <div class="menu-logo-wrap">
-              <h2 class="menu-logo">SHRINKING<span class="menu-logo-accent">ARENA</span></h2>
+              <div class="game-logo">
+                <svg class="game-logo-svg" viewBox="0 0 400 120" aria-hidden="true">
+                  <defs>
+                    <linearGradient id="logoGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stop-color="#38bdf8"/>
+                      <stop offset="50%" stop-color="#818cf8"/>
+                      <stop offset="100%" stop-color="#f472b6"/>
+                    </linearGradient>
+                    <linearGradient id="logoGrad2" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stop-color="#22d3ee"/>
+                      <stop offset="100%" stop-color="#38bdf8"/>
+                    </linearGradient>
+                    <filter id="logoGlow">
+                      <feGaussianBlur stdDeviation="2" result="blur"/>
+                      <feMerge>
+                        <feMergeNode in="blur"/>
+                        <feMergeNode in="SourceGraphic"/>
+                      </feMerge>
+                    </filter>
+                  </defs>
+                  <!-- Arena frame -->
+                  <rect x="10" y="30" width="90" height="60" rx="8" fill="none" stroke="url(#logoGrad)" stroke-width="3" filter="url(#logoGlow)"/>
+                  <rect x="22" y="42" width="66" height="36" rx="5" fill="none" stroke="rgba(56,189,248,0.4)" stroke-width="1.5" stroke-dasharray="4 3"/>
+                  <circle cx="55" cy="60" r="6" fill="#60a5fa" filter="url(#logoGlow)"/>
+                  <polygon points="55,54 59,60 55,66 51,60" fill="#eff6ff"/>
+                  <!-- Title text -->
+                  <text x="120" y="55" font-family="'Segoe UI',system-ui,sans-serif" font-size="32" font-weight="800" fill="url(#logoGrad)" filter="url(#logoGlow)">SHRINKING</text>
+                  <text x="120" y="88" font-family="'Segoe UI',system-ui,sans-serif" font-size="32" font-weight="800" fill="url(#logoGrad2)" filter="url(#logoGlow)">ARENA</text>
+                  <!-- Shrink arrows -->
+                  <path d="M 340 40 L 360 40 L 360 30" fill="none" stroke="rgba(56,189,248,0.6)" stroke-width="2"/>
+                  <path d="M 360 40 L 340 40 L 340 50" fill="none" stroke="rgba(56,189,248,0.6)" stroke-width="2"/>
+                  <path d="M 340 80 L 360 80 L 360 90" fill="none" stroke="rgba(244,114,182,0.6)" stroke-width="2"/>
+                  <path d="M 360 80 L 340 80 L 340 70" fill="none" stroke="rgba(244,114,182,0.6)" stroke-width="2"/>
+                </svg>
+              </div>
               <p class="menu-tagline">Survive the Collapse</p>
             </div>
             <div class="menu-highscore" id="menuHighscore">
@@ -60,6 +97,10 @@
                 <span class="menu-btn-icon">⚙</span>
                 <span class="menu-btn-label">Settings</span>
               </button>
+              <button class="menu-btn" data-action="credits" data-nav>
+                <span class="menu-btn-icon">♡</span>
+                <span class="menu-btn-label">Credits</span>
+              </button>
             </nav>
             <div class="menu-footer-row">
               <button id="soundToggleMain" class="sound-toggle" data-action="sound" aria-pressed="true">
@@ -67,7 +108,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v19.0</span>
+              <span class="menu-version">v20.0</span>
             </div>
           </div>
         </div>
@@ -131,6 +172,51 @@
             </div>
             <div class="info-tip info-tip--info">
               <strong>Progression:</strong> Complete a level to unlock the next. Best scores and unlocks are saved to your browser (localStorage) — they persist after a refresh.
+            </div>
+            <div class="screen-actions">
+              <button class="menu-btn menu-btn--back" data-action="back" data-nav>
+                <span class="menu-btn-icon">←</span><span class="menu-btn-label">Back</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <!-- CREDITS (NEW Phase 20) -->
+        <div id="screen-credits" class="menu-screen" data-screen="credits">
+          <div class="menu-panel menu-panel--wide">
+            <h2 class="screen-title">Credits</h2>
+            <p class="screen-subtitle">Shrinking Arena — Phase 20 Release</p>
+            <div class="credits-content">
+              <div class="credits-section">
+                <h3 class="credits-heading">Development</h3>
+                <p class="credits-line"><strong>Shrinking Arena Team</strong> — Game Design, Programming</p>
+                <p class="credits-line">Built with HTML5 Canvas, CSS3, and vanilla JavaScript</p>
+              </div>
+              <div class="credits-section">
+                <h3 class="credits-heading">Game Design</h3>
+                <p class="credits-line">Arena shrinking mechanic inspired by classic arcade survival games</p>
+                <p class="credits-line">Five unique levels with escalating difficulty</p>
+              </div>
+              <div class="credits-section">
+                <h3 class="credits-heading">Audio</h3>
+                <p class="credits-line">Procedural audio synthesized with the Web Audio API</p>
+                <p class="credits-line">No external audio files — all sounds generated in real-time</p>
+              </div>
+              <div class="credits-section">
+                <h3 class="credits-heading">Technology</h3>
+                <p class="credits-line">Canvas 2D rendering · requestAnimationFrame game loop</p>
+                <p class="credits-line">localStorage for progression and high scores</p>
+                <p class="credits-line">Device-pixel-ratio aware rendering for crisp visuals</p>
+              </div>
+              <div class="credits-section">
+                <h3 class="credits-heading">Special Thanks</h3>
+                <p class="credits-line">All the players who survived the collapse</p>
+                <p class="credits-line">The open-source community for inspiration</p>
+              </div>
+              <div class="credits-version">
+                <span>Version 20.0 — Final Release</span>
+                <span>© 2024 Shrinking Arena</span>
+              </div>
             </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
@@ -341,9 +427,7 @@
         </div>
       </div>
 
-      <!-- ============================================================
-           IN-GAME HUD
-           ============================================================ -->
+      <!-- IN-GAME HUD -->
       <div id="gameHud" class="game-hud is-hidden">
         <div class="hud-row">
           <div class="hud-item hud-item--level" id="hudLevelItem">
@@ -434,9 +518,7 @@
         </div>
       </div>
 
-      <!-- ============================================================
-           BANNERS & FLASHES
-           ============================================================ -->
+      <!-- BANNERS & FLASHES -->
       <div id="tutorialBanner" class="tutorial-banner is-hidden" aria-live="polite">
         <div class="tutorial-icon" id="tutorialIcon">🎓</div>
         <div class="tutorial-text">
@@ -457,10 +539,6 @@
         <span class="danger-banner-text">DANGER — ARENA SPEEDING UP</span>
       </div>
 
-      <!-- ============================================================
-           PHASE 19 — Diagnostics overlay (toggled via Collision Debug)
-           Populated each frame by updateDebugPanel().
-           ============================================================ -->
       <div id="debugPanel" class="debug-panel is-hidden" aria-hidden="true"></div>
     </section>
   </main>
