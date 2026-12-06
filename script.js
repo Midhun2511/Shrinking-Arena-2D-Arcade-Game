@@ -1,8 +1,9 @@
 "use strict";
 
 /**
- * Shrinking Arena — Phase 17: Pause, Restart & Game Over System
- * Phases 1–16 preserved. Adds full pause/restart/game-over flow.
+ * Shrinking Arena — Phase 18: Level Selection & Progression
+ * Phases 1–17 preserved. Adds per-level unlock tracking, best scores,
+ * difficulty ratings, and animated level transition screens.
  */
 
 /* ==========================================================================
@@ -267,15 +268,45 @@ const GAME_CONFIG = Object.freeze({
 });
 
 /* ==========================================================================
-   LEVELS
+   LEVELS (Phase 18 — difficulty + description added)
    ========================================================================== */
 
 const LEVELS = Object.freeze([
-  { id: 1, name: "Training", unlocked: true, timeLimitSeconds: 60, isTutorial: true, shrinkRate: GAME_CONFIG.tutorial.baseShrinkRate },
-  { id: 2, name: "Collapse", unlocked: true, timeLimitSeconds: GAME_CONFIG.l2.timeLimitSeconds, isShifting: true, shrinkRate: GAME_CONFIG.l2.baseShrinkRate },
-  { id: 3, name: "Hazard Zone", unlocked: true, timeLimitSeconds: GAME_CONFIG.l3.timeLimitSeconds, isHazardZone: true, shrinkRate: GAME_CONFIG.l3.baseShrinkRate },
-  { id: 4, name: "Survival", unlocked: true, timeLimitSeconds: GAME_CONFIG.l4.timeLimitSeconds, isSurvival: true, shrinkRate: GAME_CONFIG.l4.baseShrinkRate },
-  { id: 5, name: "Ultimate", unlocked: true, timeLimitSeconds: GAME_CONFIG.l5.timeLimitSeconds, isUltimate: true, shrinkRate: GAME_CONFIG.l5.baseShrinkRate },
+  {
+    id: 1, name: "Training", timeLimitSeconds: 60, isTutorial: true,
+    shrinkRate: GAME_CONFIG.tutorial.baseShrinkRate,
+    difficulty: 1, difficultyLabel: "Easy",
+    description: "Learn the basics. No hazards, just shrinking walls and gold orbs.",
+    icon: "🎓", accent: "#22c55e",
+  },
+  {
+    id: 2, name: "Collapse", timeLimitSeconds: GAME_CONFIG.l2.timeLimitSeconds, isShifting: true,
+    shrinkRate: GAME_CONFIG.l2.baseShrinkRate,
+    difficulty: 2, difficultyLabel: "Normal",
+    description: "Moving walls slide across the arena. Time your gaps carefully.",
+    icon: "◈", accent: "#38bdf8",
+  },
+  {
+    id: 3, name: "Hazard Zone", timeLimitSeconds: GAME_CONFIG.l3.timeLimitSeconds, isHazardZone: true,
+    shrinkRate: GAME_CONFIG.l3.baseShrinkRate,
+    difficulty: 3, difficultyLabel: "Hard",
+    description: "Spikes, lasers, toxic floors, safe pads, AND enemies. Stay sharp.",
+    icon: "⚠", accent: "#f59e0b",
+  },
+  {
+    id: 4, name: "Survival", timeLimitSeconds: GAME_CONFIG.l4.timeLimitSeconds, isSurvival: true,
+    shrinkRate: GAME_CONFIG.l4.baseShrinkRate,
+    difficulty: 4, difficultyLabel: "Expert",
+    description: "Compact arena with walls, hazards, enemies, and health packs.",
+    icon: "✚", accent: "#f97316",
+  },
+  {
+    id: 5, name: "Ultimate", timeLimitSeconds: GAME_CONFIG.l5.timeLimitSeconds, isUltimate: true,
+    shrinkRate: GAME_CONFIG.l5.baseShrinkRate,
+    difficulty: 5, difficultyLabel: "Master",
+    description: "The final gauntlet. Collapse waves, rotators, lasers, and swarms.",
+    icon: "★", accent: "#ef4444",
+  },
 ]);
 
 const MAX_LEVEL = 5;
@@ -301,21 +332,106 @@ function getPowerupConfigForLevel(id) {
   if (isUltimateLevel(id)) return GAME_CONFIG.l5.powerups;
   return null;
 }
+function getLevelDef(id) { return LEVELS.find((l) => l.id === id) || LEVELS[0]; }
 
 /* ==========================================================================
-   STATE MACHINE (Phase 17)
+   PROGRESSION STORAGE (Phase 18)
+   ========================================================================== */
+
+const ProgressionStorage = {
+  KEY: "shrinking-arena-progression-v1",
+  _default() {
+    const levels = {};
+    for (const l of LEVELS) {
+      levels[l.id] = { unlocked: l.id === 1, completed: false, bestScore: 0, bestTime: 0, completions: 0 };
+    }
+    return { version: 1, levels, lastPlayedLevel: 1, totalCompletions: 0 };
+  },
+  load() {
+    try {
+      const raw = window.localStorage.getItem(this.KEY);
+      if (!raw) return this._default();
+      const parsed = JSON.parse(raw);
+      if (!parsed || typeof parsed !== "object" || !parsed.levels) return this._default();
+      // Ensure Level 1 always unlocked
+      const merged = this._default();
+      for (const l of LEVELS) {
+        const src = parsed.levels[l.id];
+        if (src && typeof src === "object") {
+          merged.levels[l.id] = {
+            unlocked: l.id === 1 ? true : !!src.unlocked,
+            completed: !!src.completed,
+            bestScore: Math.max(0, Number(src.bestScore) || 0),
+            bestTime: Math.max(0, Number(src.bestTime) || 0),
+            completions: Math.max(0, Number(src.completions) || 0),
+          };
+        }
+      }
+      merged.levels[1].unlocked = true;
+      merged.lastPlayedLevel = Math.max(1, Math.min(MAX_LEVEL, Number(parsed.lastPlayedLevel) || 1));
+      merged.totalCompletions = Math.max(0, Number(parsed.totalCompletions) || 0);
+      // Sanity: ensure unlocked chain — if level N unlocked, N-1 must be completed
+      for (let i = 2; i <= MAX_LEVEL; i++) {
+        if (merged.levels[i].unlocked && !merged.levels[i - 1].completed) {
+          merged.levels[i].unlocked = false;
+        }
+      }
+      return merged;
+    } catch (e) { return this._default(); }
+  },
+  save(state) {
+    try {
+      window.localStorage.setItem(this.KEY, JSON.stringify(state));
+      return true;
+    } catch (e) { return false; }
+  },
+  isUnlocked(levelId) {
+    const s = this.load();
+    return !!(s.levels[levelId] && s.levels[levelId].unlocked);
+  },
+  getBest(levelId) {
+    const s = this.load();
+    const l = s.levels[levelId];
+    return l ? { score: l.bestScore, time: l.bestTime, completed: l.completed } : { score: 0, time: 0, completed: false };
+  },
+  recordLevelComplete(levelId, score, seconds) {
+    const s = this.load();
+    const l = s.levels[levelId];
+    if (!l) return s;
+    l.completed = true;
+    l.completions = (l.completions || 0) + 1;
+    if (score > l.bestScore) { l.bestScore = Math.round(score); l.bestTime = Math.round(seconds * 10) / 10; }
+    // Unlock next level
+    const next = levelId + 1;
+    if (next <= MAX_LEVEL && s.levels[next]) {
+      s.levels[next].unlocked = true;
+    }
+    s.totalCompletions = (s.totalCompletions || 0) + 1;
+    s.lastPlayedLevel = levelId;
+    this.save(s);
+    return s;
+  },
+  reset() {
+    try { window.localStorage.removeItem(this.KEY); } catch (e) {}
+    return this._default();
+  },
+};
+
+/* ==========================================================================
+   STATE MACHINE
    ========================================================================== */
 
 const GameStateEnum = Object.freeze({
   MENU: "MENU", PLAYING: "PLAYING", PAUSED: "PAUSED",
   LEVEL_COMPLETE: "LEVEL_COMPLETE", GAME_OVER: "GAME_OVER", VICTORY: "VICTORY",
+  LEVEL_TRANSITION: "LEVEL_TRANSITION",
 });
 
 const GameState = {
   current: GameStateEnum.MENU,
   enter(newState, payload = null) {
     const prev = this.current;
-    if (prev === newState) return;
+    if (prev === newState && newState !== GameStateEnum.PLAYING) return;
     this.current = newState;
     onStateEnter(newState, payload, prev);
   },
@@ -408,10 +524,11 @@ const tracker = {
   powerupsCollected: 0,
   lastCountdownSecond: -1,
   lastLevelBonus: 0, lastBreakdown: { clear: 0, health: 0, time: 0 },
+  sessionStartLevel: 1, // Phase 18: which level the session started at
 };
 
 function resetTrackerForLevel(levelId) {
-  const level = LEVELS.find((l) => l.id === levelId) || LEVELS[0];
+  const level = getLevelDef(levelId);
   tracker.currentLevel = level.id;
   tracker.levelElapsedSeconds = 0;
   tracker.levelDuration = level.timeLimitSeconds;
@@ -451,7 +568,7 @@ function resetTrackerForLevel(levelId) {
   tracker.lastBreakdown = { clear: 0, health: 0, time: 0 };
 }
 
-function resetTrackerForSession() {
+function resetTrackerForSession(startLevel = 1) {
   tracker.score = 0;
   tracker.displayScore = 0;
   tracker.scorePopTimer = 0;
@@ -479,6 +596,7 @@ function resetTrackerForSession() {
   tracker.enemiesDefeated = 0;
   tracker.enemySpawnIndex = 0;
   tracker.lastCountdownSecond = -1;
+  tracker.sessionStartLevel = startLevel;
   tracker.highScores = HighScoreStorage.load();
   tracker.bestScore = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
   refreshMenuHighscore();
@@ -560,9 +678,11 @@ const gameState = {
   scoreAccumulator: 0,
   fxTime: 0,
   timeScale: 1,
-  // Phase 17
   pauseOverlayActive: false,
   previousStateBeforePause: null,
+  // Phase 18
+  transitionTimer: null,
+  pendingLevelStart: null,
 };
 
 /* ==========================================================================
@@ -633,6 +753,8 @@ const AudioEngine = {
     else if (name === "collapse") { this._noise(0.5, 0.1, 200); this._tone(60, 0.5, "sawtooth", 0.1); }
     else if (name === "powerup") this._tone(659.25, 0.12, "triangle", 0.06);
     else if (name === "move") this._noise(0.08, 0.05, 400);
+    else if (name === "unlock") { [523.25, 659.25, 783.99].forEach((n, i) => this._tone(n, 0.14, "square", 0.07, i * 0.1)); }
+    else if (name === "locked") this._tone(180, 0.12, "square", 0.06);
   },
 
   startMusic() {
@@ -714,7 +836,7 @@ const AudioEngine = {
 };
 
 /* ==========================================================================
-   PARTICLE POOL (Phase 16)
+   PARTICLE POOL
    ========================================================================== */
 
 const FX = (() => {
@@ -863,7 +985,7 @@ const FX = (() => {
 })();
 
 /* ==========================================================================
-   SCREEN SHAKE (Phase 16)
+   SCREEN SHAKE
    ========================================================================== */
 
 const ScreenShake = {
@@ -899,7 +1021,7 @@ const ScreenShake = {
 };
 
 /* ==========================================================================
-   ARENA ANIMATOR (Phase 16)
+   ARENA ANIMATOR
    ========================================================================== */
 
 const ArenaAnimator = {
@@ -943,7 +1065,7 @@ function collectibleVisual(id, time, baseY) {
 }
 
 /* ==========================================================================
-   CONFIRMATION DIALOG (Phase 17)
+   CONFIRMATION DIALOG
    ========================================================================== */
 
 const Confirm = {
@@ -1016,6 +1138,10 @@ const dom = {
   statusElement: null,
   pauseSubtitle: null, pauseScore: null, pauseTimeLeft: null, pauseHealth: null,
   confirmTitle: null, confirmMessage: null, confirmYesLabel: null,
+  // Phase 18
+  levelProgressSummary: null,
+  levelTransitionOverlay: null,
+  nextLevelBtn: null,
 };
 
 function cacheDom() {
@@ -1107,7 +1233,6 @@ function cacheDom() {
   dom.tutorialTitle = document.getElementById("tutorialTitle");
   dom.tutorialHint = document.getElementById("tutorialHint");
   dom.statusElement = document.getElementById("gameStatus");
-  // Phase 17
   dom.pauseSubtitle = document.getElementById("pauseSubtitle");
   dom.pauseScore = document.getElementById("pauseScore");
   dom.pauseTimeLeft = document.getElementById("pauseTimeLeft");
@@ -1115,6 +1240,7 @@ function cacheDom() {
   dom.confirmTitle = document.getElementById("confirmTitle");
   dom.confirmMessage = document.getElementById("confirmMessage");
   dom.confirmYesLabel = document.getElementById("confirmYesLabel");
+  dom.nextLevelBtn = document.querySelector('#screen-levelcomplete [data-action="nextlevel"]');
 
   // Dynamically created layers
   let popupLayer = document.getElementById("scorePopupLayer");
@@ -1151,6 +1277,31 @@ function cacheDom() {
     if (frame) frame.appendChild(vignette);
   }
   dom.cinematicVignette = vignette;
+
+  // Phase 18: Full-screen level transition overlay
+  let transOverlay = document.getElementById("levelTransitionOverlay");
+  if (!transOverlay) {
+    transOverlay = document.createElement("div");
+    transOverlay.id = "levelTransitionOverlay";
+    transOverlay.className = "level-transition-overlay";
+    transOverlay.innerHTML =
+      '<div class="level-transition-card">' +
+      '  <div class="lt-badge" id="ltBadge">LEVEL 1</div>' +
+      '  <div class="lt-icon" id="ltIcon">🎓</div>' +
+      '  <div class="lt-title" id="ltTitle">TRAINING</div>' +
+      '  <div class="lt-desc" id="ltDesc">Learn the basics.</div>' +
+      '  <div class="lt-meta">' +
+      '    <div class="lt-meta-item"><span class="lt-meta-label">DIFFICULTY</span><span class="lt-meta-value" id="ltDifficulty">Easy</span></div>' +
+      '    <div class="lt-meta-item"><span class="lt-meta-label">TIME LIMIT</span><span class="lt-meta-value" id="ltTime">60s</span></div>' +
+      '    <div class="lt-meta-item"><span class="lt-meta-label">BEST SCORE</span><span class="lt-meta-value" id="ltBest">0</span></div>' +
+      '  </div>' +
+      '  <div class="lt-progress"><div class="lt-progress-fill" id="ltProgressFill"></div></div>' +
+      '  <div class="lt-hint">Get ready...</div>' +
+      '</div>';
+    const frame = document.querySelector(".canvas-frame");
+    if (frame) frame.appendChild(transOverlay);
+  }
+  dom.levelTransitionOverlay = transOverlay;
 }
 
 /* ==========================================================================
@@ -1789,7 +1940,6 @@ function updateFloorHazards(dt) {
   if (!gameState.floorHazards.length) return;
   const p = gameState.player;
   if (!p) return;
-  const time = tracker.levelElapsedSeconds;
   for (const fh of gameState.floorHazards) {
     fh.phase += dt;
     if (Math.hypot(p.centerX - fh.x, p.centerY - fh.y) <= fh.radius + p.width * 0.4) {
@@ -1916,7 +2066,7 @@ function shrinkArena(dt) {
   else if (isSurvivalLevel(tracker.currentLevel)) { minW = GAME_CONFIG.l4.minWidth; minH = GAME_CONFIG.l4.minHeight; }
   else if (isUltimateLevel(tracker.currentLevel)) { minW = GAME_CONFIG.l5.minWidth; minH = GAME_CONFIG.l5.minHeight; }
   else { minW = GAME_CONFIG.arena.minWidth; minH = GAME_CONFIG.arena.minHeight; }
-  if (isUltimateLevel(tracker.currentLevel)) return; // handled by collapse waves
+  if (isUltimateLevel(tracker.currentLevel)) return;
   const newW = Math.max(minW, a.width - rate * dt * 2);
   const newH = Math.max(minH, a.height - rate * dt * 2);
   a.width = newW; a.height = newH;
@@ -2010,7 +2160,6 @@ function updatePickups(dt) {
       if (appState.soundEnabled) AudioEngine.playSfx("pickup", { streak: tracker.streak });
       FX.burst(orb.x, orb.y, 10, { color: "#fbbf24", speed: 140, size: 3, life: 0.5 });
       FX.ring(orb.x, orb.y, { size: 8, endSize: 32, life: 0.4, color: "rgba(251,191,36,0.8)" });
-      // Respawn orb
       gameState.pickupIdCounter++;
       gameState.pickups.push({
         id: gameState.pickupIdCounter,
@@ -2072,7 +2221,6 @@ function updatePlayer(dt) {
   if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt * 4);
   handleObstacleCollisions();
   clampPlayerInsideArena();
-  // Thruster particles
   if (appState.playerAnimation && p.isMoving) {
     FX.trail(p.centerX - p.facing.x * 14, p.centerY - p.facing.y * 14, {
       vx: -p.facing.x * 40 + (Math.random() - 0.5) * 20,
@@ -2116,7 +2264,7 @@ function playPowerupSound(type) {
 }
 
 /* ==========================================================================
-   STATE TRANSITIONS (Phase 17)
+   STATE TRANSITIONS
    ========================================================================== */
 
 function onStateEnter(newState, payload, prevState) {
@@ -2125,6 +2273,8 @@ function onStateEnter(newState, payload, prevState) {
       gameState.isRunning = false;
       gameState.pauseOverlayActive = false;
       stopGameLoop();
+      clearTransitionTimer();
+      hideLevelTransitionOverlay();
       showScreen("main");
       if (dom.hud) dom.hud.classList.add("is-hidden");
       break;
@@ -2154,11 +2304,16 @@ function onStateEnter(newState, payload, prevState) {
       stopGameLoop();
       showVictoryScreen();
       break;
+    case GameStateEnum.LEVEL_TRANSITION:
+      gameState.isRunning = false;
+      stopGameLoop();
+      showLevelTransitionScreen(payload);
+      break;
   }
 }
 
 /* ==========================================================================
-   PAUSE / RESUME (Phase 17)
+   PAUSE / RESUME
    ========================================================================== */
 
 function pauseGame() {
@@ -2170,16 +2325,14 @@ function pauseGame() {
 function resumeGame() {
   if (!GameState.isPaused()) return;
   GameState.enter(GameStateEnum.PLAYING);
-  // Reset lastTimestamp to avoid huge dt
   gameState.lastTimestamp = performance.now();
 }
 
 function showPauseScreen() {
   if (!dom.overlay) return;
-  // Update pause stats
   if (dom.pauseSubtitle) {
-    const level = LEVELS.find((l) => l.id === tracker.currentLevel);
-    dom.pauseSubtitle.textContent = "Level " + tracker.currentLevel + " — " + (level ? level.name : "Unknown");
+    const level = getLevelDef(tracker.currentLevel);
+    dom.pauseSubtitle.textContent = "Level " + tracker.currentLevel + " — " + level.name;
   }
   if (dom.pauseScore) dom.pauseScore.textContent = tracker.score.toLocaleString();
   if (dom.pauseTimeLeft) dom.pauseTimeLeft.textContent = Math.max(0, tracker.remainingSeconds).toFixed(1) + "s";
@@ -2189,7 +2342,7 @@ function showPauseScreen() {
 }
 
 /* ==========================================================================
-   RESTART (Phase 17)
+   RESTART / NAVIGATION
    ========================================================================== */
 
 function restartLevel() {
@@ -2203,12 +2356,7 @@ function restartLevel() {
       startLevel(tracker.currentLevel);
     },
     onNo: () => {
-      // Return to pause screen if we came from pause
-      if (GameState.isPaused()) {
-        showPauseScreen();
-      } else if (GameState.is(...[GameStateEnum.LEVEL_COMPLETE, GameStateEnum.GAME_OVER])) {
-        // Return to the screen they were on — no action needed
-      }
+      if (GameState.isPaused()) showPauseScreen();
     },
   });
 }
@@ -2224,9 +2372,7 @@ function restartGame() {
       startNewGame();
     },
     onNo: () => {
-      if (GameState.isPaused()) {
-        showPauseScreen();
-      }
+      if (GameState.isPaused()) showPauseScreen();
     },
   });
 }
@@ -2236,7 +2382,7 @@ function returnToMainMenu() {
 }
 
 /* ==========================================================================
-   GAME OVER / LEVEL COMPLETE / VICTORY (Phase 17)
+   GAME OVER / LEVEL COMPLETE / VICTORY
    ========================================================================== */
 
 function triggerGameOver(reason) {
@@ -2274,8 +2420,9 @@ function showGameOverScreen() {
 
 function triggerLevelComplete() {
   if (!GameState.isPlaying()) return;
-  const level = LEVELS.find((l) => l.id === tracker.currentLevel);
-  const clearBonus = tracker.currentLevel === MAX_LEVEL ? GAME_CONFIG.scoring.ultimateClearBonus : GAME_CONFIG.scoring.levelClearBonus;
+  const level = getLevelDef(tracker.currentLevel);
+  const isFinal = tracker.currentLevel === MAX_LEVEL;
+  const clearBonus = isFinal ? GAME_CONFIG.scoring.ultimateClearBonus : GAME_CONFIG.scoring.levelClearBonus;
   const healthBonus = Math.round(tracker.health * GAME_CONFIG.scoring.healthBonus / 100);
   const timeBonus = Math.round(tracker.remainingSeconds * GAME_CONFIG.scoring.timeBonusPerSecond);
   const totalBonus = clearBonus + healthBonus + timeBonus;
@@ -2284,7 +2431,14 @@ function triggerLevelComplete() {
   addScore(totalBonus, "bonus", { x: GAME_CONFIG.canvas.width / 2, y: 100, label: "LEVEL BONUS +" + totalBonus });
   tracker.levelsCompleted++;
   if (appState.soundEnabled) AudioEngine.playSfx("victory");
-  if (tracker.currentLevel === MAX_LEVEL) {
+
+  // Phase 18: Record progression (unlocks next level)
+  const prevState = ProgressionStorage.load();
+  const wasNextLocked = tracker.currentLevel < MAX_LEVEL && !prevState.levels[tracker.currentLevel + 1].unlocked;
+  ProgressionStorage.recordLevelComplete(tracker.currentLevel, tracker.score, tracker.elapsedSeconds);
+  gameState.lastUnlockHappened = wasNextLocked && tracker.currentLevel < MAX_LEVEL;
+
+  if (isFinal) {
     const victoryBonus = GAME_CONFIG.scoring.victoryBonus;
     addScore(victoryBonus, "bonus", { x: GAME_CONFIG.canvas.width / 2, y: 120, label: "VICTORY BONUS +" + victoryBonus });
     tracker.highScores = HighScoreStorage.load();
@@ -2304,12 +2458,12 @@ function triggerLevelComplete() {
 }
 
 function showLevelCompleteScreen() {
-  const level = LEVELS.find((l) => l.id === tracker.currentLevel);
+  const level = getLevelDef(tracker.currentLevel);
   if (dom.levelCompleteTitle) {
     dom.levelCompleteTitle.textContent = "Level " + tracker.currentLevel + " Complete!";
   }
   if (dom.levelCompleteSubtitle) {
-    dom.levelCompleteSubtitle.textContent = "You survived " + (level ? level.name : "the arena") + "!";
+    dom.levelCompleteSubtitle.textContent = "You survived " + level.name + "!";
   }
   if (dom.levelCompleteScore) dom.levelCompleteScore.textContent = tracker.score.toLocaleString();
   if (dom.levelCompleteTime) dom.levelCompleteTime.textContent = tracker.levelElapsedSeconds.toFixed(1) + "s";
@@ -2322,10 +2476,29 @@ function showLevelCompleteScreen() {
     if (isTutorialLevel(tracker.currentLevel)) dom.tutorialCongrats.classList.remove("is-hidden");
     else dom.tutorialCongrats.classList.add("is-hidden");
   }
-  const nextBtn = dom.screens.levelcomplete ? dom.screens.levelcomplete.querySelector('[data-action="nextlevel"]') : null;
-  if (nextBtn) {
-    if (tracker.currentLevel >= MAX_LEVEL) nextBtn.classList.add("is-hidden");
-    else nextBtn.classList.remove("is-hidden");
+  if (dom.nextLevelBtn) {
+    if (tracker.currentLevel >= MAX_LEVEL) dom.nextLevelBtn.classList.add("is-hidden");
+    else dom.nextLevelBtn.classList.remove("is-hidden");
+  }
+  // Show unlock notice
+  if (gameState.lastUnlockHappened) {
+    const nextLevel = getLevelDef(tracker.currentLevel + 1);
+    // Append a small unlock banner after subtitle
+    let notice = document.getElementById("unlockNotice");
+    if (!notice) {
+      notice = document.createElement("div");
+      notice.id = "unlockNotice";
+      notice.className = "unlock-notice";
+      if (dom.levelCompleteSubtitle && dom.levelCompleteSubtitle.parentNode) {
+        dom.levelCompleteSubtitle.parentNode.insertBefore(notice, dom.levelCompleteSubtitle.nextSibling);
+      }
+    }
+    notice.innerHTML = '<span class="unlock-icon">🔓</span> <strong>Level ' + nextLevel.id + ' unlocked:</strong> ' + nextLevel.name;
+    notice.style.display = "";
+    setTimeout(() => { if (appState.soundEnabled) AudioEngine.playSfx("unlock"); }, 250);
+  } else {
+    const notice = document.getElementById("unlockNotice");
+    if (notice) notice.style.display = "none";
   }
   showScreen("levelcomplete");
   if (dom.hud) dom.hud.classList.add("is-hidden");
@@ -2348,17 +2521,71 @@ function showVictoryScreen() {
 }
 
 /* ==========================================================================
+   PHASE 18: LEVEL TRANSITION SCREEN
+   ========================================================================== */
+
+function clearTransitionTimer() {
+  if (gameState.transitionTimer) {
+    clearTimeout(gameState.transitionTimer);
+    gameState.transitionTimer = null;
+  }
+}
+
+function hideLevelTransitionOverlay() {
+  if (dom.levelTransitionOverlay) {
+    dom.levelTransitionOverlay.classList.remove("is-visible");
+  }
+  if (dom.overlay) dom.overlay.classList.remove("is-hidden");
+}
+
+function showLevelTransitionScreen(levelId) {
+  const level = getLevelDef(levelId);
+  const prog = ProgressionStorage.getBest(levelId);
+  clearTransitionTimer();
+  hideOverlay();
+  if (dom.hud) dom.hud.classList.add("is-hidden");
+
+  if (dom.levelTransitionOverlay) {
+    dom.levelTransitionOverlay.classList.add("is-visible");
+    const badge = document.getElementById("ltBadge");
+    const icon = document.getElementById("ltIcon");
+    const title = document.getElementById("ltTitle");
+    const desc = document.getElementById("ltDesc");
+    const diff = document.getElementById("ltDifficulty");
+    const timeEl = document.getElementById("ltTime");
+    const best = document.getElementById("ltBest");
+    const fill = document.getElementById("ltProgressFill");
+    if (badge) badge.textContent = "LEVEL " + level.id;
+    if (icon) icon.textContent = level.icon || "◆";
+    if (title) title.textContent = level.name.toUpperCase();
+    if (desc) desc.textContent = level.description;
+    if (diff) diff.textContent = level.difficultyLabel;
+    if (timeEl) timeEl.textContent = level.timeLimitSeconds + "s";
+    if (best) best.textContent = prog.score > 0 ? prog.score.toLocaleString() : "—";
+    if (fill) {
+      fill.style.background = level.accent || "#38bdf8";
+      fill.style.animation = "none";
+      // force reflow
+      void fill.offsetWidth;
+      fill.style.animation = "ltFill 1.6s linear forwards";
+    }
+  }
+
+  if (appState.soundEnabled) AudioEngine.playSfx("click");
+
+  gameState.transitionTimer = setTimeout(() => {
+    gameState.transitionTimer = null;
+    if (dom.levelTransitionOverlay) dom.levelTransitionOverlay.classList.remove("is-visible");
+    startLevel(levelId);
+  }, 1700);
+}
+
+/* ==========================================================================
    LEVEL START / GAME START
    ========================================================================== */
 
-function startLevel(levelId) {
-  const level = LEVELS.find((l) => l.id === levelId);
-  if (!level) return;
+function prepareLevel(levelId) {
   resetTrackerForLevel(levelId);
-  // Preserve session score for continuing levels
-  if (!GameState.isPaused() && !GameState.is(...[GameStateEnum.LEVEL_COMPLETE])) {
-    // starting fresh level from menu or restart — don't reset session score if coming from level complete
-  }
   gameState.arena = createArenaState(levelId);
   gameState.player = createPlayerState(gameState.arena);
   gameState.obstacles = [];
@@ -2393,22 +2620,48 @@ function startLevel(levelId) {
   buildPowerupsForLevel(levelId, gameState.arena);
   buildEnemySpawnEventsForLevel(levelId);
   buildPickupsForLevel(levelId, gameState.arena);
-  // Reset key state
   gameState.keys.clear();
+}
+
+function startLevel(levelId) {
+  const level = getLevelDef(levelId);
+  if (!level) return;
+  if (!ProgressionStorage.isUnlocked(levelId)) {
+    if (appState.soundEnabled) AudioEngine.playSfx("locked");
+    showScreen("levels");
+    buildLevelGrid();
+    return;
+  }
+  clearTransitionTimer();
+  hideLevelTransitionOverlay();
+  prepareLevel(levelId);
   GameState.enter(GameStateEnum.PLAYING);
 }
 
+function startLevelWithTransition(levelId) {
+  const level = getLevelDef(levelId);
+  if (!level) return;
+  if (!ProgressionStorage.isUnlocked(levelId)) {
+    if (appState.soundEnabled) AudioEngine.playSfx("locked");
+    showScreen("levels");
+    buildLevelGrid();
+    return;
+  }
+  GameState.enter(GameStateEnum.LEVEL_TRANSITION, levelId);
+}
+
 function startNewGame() {
-  resetTrackerForSession();
+  resetTrackerForSession(1);
   tracker.levelsCompleted = 0;
   tracker.currentLevel = 1;
-  startLevel(1);
+  startLevelWithTransition(1);
 }
 
 function continueToNextLevel() {
   const next = Math.min(MAX_LEVEL, tracker.currentLevel + 1);
   if (next === tracker.currentLevel) return;
-  startLevel(next);
+  if (!ProgressionStorage.isUnlocked(next)) return;
+  startLevelWithTransition(next);
 }
 
 /* ==========================================================================
@@ -2481,7 +2734,6 @@ function update(dt, rawDt) {
   updateHealthPacks(dt);
   shrinkArena(dt);
   recomputeTracker();
-  // Survival scoring
   gameState.scoreAccumulator += dt;
   if (gameState.scoreAccumulator >= 1) {
     gameState.scoreAccumulator -= 1;
@@ -2494,15 +2746,12 @@ function update(dt, rawDt) {
     }
   }
   if (gameState.damageFlashTimer > 0) gameState.damageFlashTimer = Math.max(0, gameState.damageFlashTimer - rawDt);
-  // Update damage flash element
   if (dom.damageFlash) {
     dom.damageFlash.style.opacity = gameState.damageFlashTimer > 0 ? (gameState.damageFlashTimer / 0.3) * 0.5 : 0;
   }
-  // Check level complete
   if (tracker.remainingSeconds <= 0 && GameState.isPlaying()) {
     triggerLevelComplete();
   }
-  // Check danger banner
   if (dom.dangerBanner) {
     if (tracker.shrinkProgress > 0.7 && appState.shrinkWarnings) {
       dom.dangerBanner.classList.remove("is-hidden");
@@ -2510,7 +2759,6 @@ function update(dt, rawDt) {
       dom.dangerBanner.classList.add("is-hidden");
     }
   }
-  // Tutorial hints
   if (isTutorialLevel(tracker.currentLevel) && tracker.tutorialVisible) {
     updateTutorialBanner();
   } else if (dom.tutorialBanner) {
@@ -2544,7 +2792,6 @@ function render() {
   if (!ctx) return;
   const canvas = gameState.canvas;
   const w = canvas.width, h = canvas.height;
-  // Background
   const bgGrad = ctx.createRadialGradient(w / 2, h / 2, 0, w / 2, h / 2, w * 0.7);
   bgGrad.addColorStop(0, GAME_CONFIG.colors.bgCenter);
   bgGrad.addColorStop(1, GAME_CONFIG.colors.bgEdge);
@@ -2578,7 +2825,6 @@ function drawArena(ctx) {
   const anim = ArenaAnimator;
   const x = anim.currentX, y = anim.currentY, w = anim.currentW, h = anim.currentH;
   if (w <= 0 || h <= 0) return;
-  // Danger zone (outside arena)
   ctx.save();
   ctx.fillStyle = GAME_CONFIG.colors.dangerZone;
   ctx.beginPath();
@@ -2587,14 +2833,12 @@ function drawArena(ctx) {
   traceRoundedRect(ctx, x, y, w, h, a.cornerRadius);
   ctx.fill("evenodd");
   ctx.restore();
-  // Arena fill
   ctx.save();
   traceRoundedRect(ctx, x, y, w, h, a.cornerRadius);
   ctx.fillStyle = GAME_CONFIG.colors.arenaFill;
   ctx.fill();
   ctx.clip();
   drawGridLines(ctx, { x, y, width: w, height: h }, a.gridSize, GAME_CONFIG.colors.arenaGrid);
-  // Center mark
   ctx.strokeStyle = GAME_CONFIG.colors.arenaCenterMark;
   ctx.lineWidth = 1;
   ctx.beginPath();
@@ -2604,7 +2848,6 @@ function drawArena(ctx) {
   ctx.lineTo(a.centerX, a.centerY + 20);
   ctx.stroke();
   ctx.restore();
-  // Glow border
   ctx.save();
   ctx.shadowColor = GAME_CONFIG.colors.arenaGlow;
   ctx.shadowBlur = 15 + Math.sin(anim.glowPhase) * 5;
@@ -2667,7 +2910,6 @@ function drawSpikes(ctx) {
     ctx.strokeStyle = GAME_CONFIG.colors.spikeEdge;
     ctx.lineWidth = 2;
     ctx.strokeRect(s.x, s.y, s.width, s.height);
-    // spikes
     const isVertical = s.height > s.width;
     ctx.fillStyle = GAME_CONFIG.colors.spikeTip;
     if (isVertical) {
@@ -2764,7 +3006,6 @@ function drawRotators(ctx) {
     ctx.lineTo(tipX, tipY);
     ctx.stroke();
     ctx.restore();
-    // Tip
     ctx.save();
     ctx.shadowColor = GAME_CONFIG.colors.rotatorTipGlow;
     ctx.shadowBlur = 12;
@@ -2773,7 +3014,6 @@ function drawRotators(ctx) {
     ctx.arc(tipX, tipY, rot.tipRadius, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // Hub
     ctx.fillStyle = GAME_CONFIG.colors.rotatorFill;
     ctx.beginPath();
     ctx.arc(rot.centerX, rot.centerY, rot.barThickness * 0.8, 0, Math.PI * 2);
@@ -2801,7 +3041,6 @@ function drawLasers(ctx) {
       ctx.fillStyle = isMagenta ? GAME_CONFIG.colors.laserMagentaMid : GAME_CONFIG.colors.laserBeamMid;
       ctx.fillRect(laser.x, laser.y, laser.width, laser.height);
       ctx.restore();
-      // Core
       ctx.fillStyle = isMagenta ? GAME_CONFIG.colors.laserMagentaCore : GAME_CONFIG.colors.laserBeamCore;
       if (laser.axis === "x") {
         ctx.fillRect(laser.x + laser.width * 0.3, laser.y, laser.width * 0.4, laser.height);
@@ -2851,7 +3090,6 @@ function drawPowerups(ctx) {
     ctx.arc(pu.x, vis.y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.restore();
-    // Icon
     ctx.fillStyle = "#fff";
     ctx.font = "bold 11px sans-serif";
     ctx.textAlign = "center";
@@ -2891,7 +3129,6 @@ function drawEnemies(ctx) {
     ctx.strokeStyle = typeColors.edge;
     ctx.lineWidth = 2;
     ctx.stroke();
-    // Core
     ctx.fillStyle = typeColors.core;
     ctx.beginPath();
     ctx.arc(e.centerX, e.centerY, e.width * 0.2, 0, Math.PI * 2);
@@ -2908,10 +3145,8 @@ function drawPlayer(ctx) {
   ctx.globalAlpha = alpha;
   ctx.translate(p.centerX, p.centerY);
   ctx.rotate(p.angle + Math.PI / 2);
-  // Glow
   ctx.shadowColor = GAME_CONFIG.colors.playerGlow;
   ctx.shadowBlur = 14;
-  // Body
   const half = p.width / 2;
   const grad = ctx.createLinearGradient(0, -half, 0, half);
   grad.addColorStop(0, GAME_CONFIG.colors.playerFillTop);
@@ -2922,12 +3157,10 @@ function drawPlayer(ctx) {
   ctx.strokeStyle = GAME_CONFIG.colors.playerBorder;
   ctx.lineWidth = 2;
   ctx.stroke();
-  // Core
   ctx.fillStyle = GAME_CONFIG.colors.playerCore;
   ctx.beginPath();
   ctx.arc(0, 0, p.width * 0.15, 0, Math.PI * 2);
   ctx.fill();
-  // Direction pointer
   ctx.fillStyle = GAME_CONFIG.colors.directionPointer;
   ctx.beginPath();
   ctx.moveTo(0, -half - 6);
@@ -2935,7 +3168,6 @@ function drawPlayer(ctx) {
   ctx.lineTo(5, -half + 2);
   ctx.closePath();
   ctx.fill();
-  // Thruster flame
   if (appState.playerAnimation && p.isMoving) {
     const flameLen = 10 + Math.sin(gameState.fxTime * 30) * 4;
     ctx.fillStyle = GAME_CONFIG.colors.thrusterInner;
@@ -2947,7 +3179,6 @@ function drawPlayer(ctx) {
     ctx.fill();
   }
   ctx.restore();
-  // Shield effect
   if (hasEffect("shield")) {
     ctx.save();
     ctx.strokeStyle = "rgba(56,189,248,0.7)";
@@ -2990,7 +3221,6 @@ function updateHud() {
   if (dom.hudStreakStatus) {
     dom.hudStreakStatus.textContent = tracker.streak > 0 ? "×" + tracker.comboMultiplier.toFixed(1) + " combo" : "No streak";
   }
-  // Powerup chips
   updatePowerupChip("shield", dom.chipShield, dom.chipShieldTimer, dom.chipShieldFill);
   updatePowerupChip("speed", dom.chipSpeed, dom.chipSpeedTimer, dom.chipSpeedFill);
   updatePowerupChip("multiplier", dom.chipMultiplier, dom.chipMultiplierTimer, dom.chipMultiplierFill);
@@ -3011,56 +3241,111 @@ function updatePowerupChip(name, chipEl, timerEl, fillEl) {
 }
 
 /* ==========================================================================
-   SCREEN MANAGEMENT
+   PHASE 18: LEVEL GRID (5 levels, locked/unlocked, difficulty, best score)
    ========================================================================== */
-
-function showScreen(screenName) {
-  appState.currentScreen = screenName;
-  if (dom.overlay) dom.overlay.classList.remove("is-hidden");
-  const screens = dom.screens;
-  for (const key of Object.keys(screens)) {
-    const el = screens[key];
-    if (!el) continue;
-    if (key === screenName) el.classList.add("is-active");
-    else el.classList.remove("is-active");
-  }
-  // Rebuild dynamic content
-  if (screenName === "levels") buildLevelGrid();
-  if (screenName === "leaderboard") buildLeaderboard();
-  if (screenName === "settings") syncSettingsUI();
-  if (screenName === "main") refreshMenuHighscore();
-}
-
-function hideOverlay() {
-  if (dom.overlay) dom.overlay.classList.add("is-hidden");
-  for (const key of Object.keys(dom.screens)) {
-    const el = dom.screens[key];
-    if (el) el.classList.remove("is-active");
-  }
-}
 
 function buildLevelGrid() {
   if (!dom.levelGrid) return;
   dom.levelGrid.innerHTML = "";
-  for (const level of LEVELS) {
-    const btn = document.createElement("button");
-    btn.className = "level-card" + (level.unlocked ? "" : " is-locked");
-    btn.innerHTML = '<span class="level-card-num">' + level.id + '</span>' +
-      '<span class="level-card-name">' + level.name + '</span>' +
-      '<span class="level-card-time">' + level.timeLimitSeconds + 's</span>';
-    if (level.unlocked) {
-      btn.addEventListener("click", () => {
+  const prog = ProgressionStorage.load();
+  LEVELS.forEach((level, idx) => {
+    const entry = prog.levels[level.id] || { unlocked: level.id === 1, completed: false, bestScore: 0, bestTime: 0 };
+    const isLocked = !entry.unlocked;
+    const card = document.createElement("div");
+    card.className = "level-card" + (isLocked ? " is-locked" : "") + (entry.completed ? " is-completed" : "");
+    card.setAttribute("role", "button");
+    card.setAttribute("tabindex", isLocked ? "-1" : "0");
+    card.dataset.levelId = String(level.id);
+    card.style.setProperty("--level-accent", level.accent);
+
+    // Difficulty dots
+    let diffDots = "";
+    for (let d = 1; d <= 5; d++) {
+      diffDots += '<span class="diff-dot' + (d <= level.difficulty ? " is-on" : "") + '"></span>';
+    }
+
+    const bestScoreText = entry.bestScore > 0 ? entry.bestScore.toLocaleString() : "—";
+    const statusBadge = entry.completed
+      ? '<span class="level-card-badge level-card-badge--done">✓ CLEARED</span>'
+      : isLocked
+        ? '<span class="level-card-badge level-card-badge--locked">🔒 LOCKED</span>'
+        : '<span class="level-card-badge level-card-badge--new">NEW</span>';
+
+    card.innerHTML =
+      '<div class="level-card-top">' +
+      '  <span class="level-card-num">' + level.id + '</span>' +
+      '  ' + statusBadge +
+      '</div>' +
+      '<div class="level-card-icon" style="color:' + level.accent + '">' + (level.icon || "◆") + '</div>' +
+      '<div class="level-card-name">' + level.name + '</div>' +
+      '<div class="level-card-desc">' + level.description + '</div>' +
+      '<div class="level-card-meta">' +
+      '  <div class="level-card-diff">' +
+      '    <span class="level-card-meta-label">DIFFICULTY</span>' +
+      '    <div class="diff-dots" title="' + level.difficultyLabel + '">' + diffDots + '</div>' +
+      '    <span class="level-card-diff-label">' + level.difficultyLabel + '</span>' +
+      '  </div>' +
+      '  <div class="level-card-stat">' +
+      '    <span class="level-card-meta-label">BEST</span>' +
+      '    <span class="level-card-stat-value">' + bestScoreText + '</span>' +
+      '  </div>' +
+      '  <div class="level-card-stat">' +
+      '    <span class="level-card-meta-label">TIME</span>' +
+      '    <span class="level-card-stat-value">' + level.timeLimitSeconds + 's</span>' +
+      '  </div>' +
+      '</div>' +
+      '<button class="level-card-play" ' + (isLocked ? "disabled" : "") + '>' +
+      (isLocked ? "🔒 Locked" : (entry.completed ? "▶ Replay" : "▶ Play")) +
+      '</button>';
+
+    if (!isLocked) {
+      const play = () => {
         if (appState.soundEnabled) AudioEngine.playSfx("click");
         hideOverlay();
-        resetTrackerForSession();
-        startLevel(level.id);
+        resetTrackerForSession(level.id);
+        startLevelWithTransition(level.id);
+      };
+      card.addEventListener("click", play);
+      card.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") { e.preventDefault(); play(); }
       });
     } else {
-      btn.disabled = true;
+      card.addEventListener("click", () => {
+        if (appState.soundEnabled) AudioEngine.playSfx("locked");
+      });
     }
-    dom.levelGrid.appendChild(btn);
-  }
+    dom.levelGrid.appendChild(card);
+  });
+  updateLevelProgressSummary(prog);
 }
+
+function updateLevelProgressSummary(prog) {
+  // Optional progress summary bar at top of level screen
+  let summary = document.getElementById("levelProgressSummary");
+  const panel = dom.screens.levels ? dom.screens.levels.querySelector(".menu-panel--wide") : null;
+  if (!panel) return;
+  if (!summary) {
+    summary = document.createElement("div");
+    summary.id = "levelProgressSummary";
+    summary.className = "level-progress-summary";
+    const subtitle = panel.querySelector(".screen-subtitle");
+    if (subtitle && subtitle.parentNode) subtitle.parentNode.insertBefore(summary, subtitle.nextSibling);
+    else panel.insertBefore(summary, panel.firstChild);
+  }
+  let completed = 0;
+  for (let i = 1; i <= MAX_LEVEL; i++) {
+    if (prog.levels[i] && prog.levels[i].completed) completed++;
+  }
+  const pct = Math.round((completed / MAX_LEVEL) * 100);
+  summary.innerHTML =
+    '<div class="lps-label">PROGRESS</div>' +
+    '<div class="lps-bar"><div class="lps-fill" style="width:' + pct + '%"></div></div>' +
+    '<div class="lps-text">' + completed + ' / ' + MAX_LEVEL + ' cleared</div>';
+}
+
+/* ==========================================================================
+   LEADERBOARD
+   ========================================================================== */
 
 function buildLeaderboard() {
   if (!dom.leaderboardList) return;
@@ -3115,31 +3400,47 @@ function syncSettingsUI() {
 }
 
 /* ==========================================================================
+   SCREEN MANAGEMENT
+   ========================================================================== */
+
+function showScreen(screenName) {
+  appState.currentScreen = screenName;
+  if (dom.overlay) dom.overlay.classList.remove("is-hidden");
+  const screens = dom.screens;
+  for (const key of Object.keys(screens)) {
+    const el = screens[key];
+    if (!el) continue;
+    if (key === screenName) el.classList.add("is-active");
+    else el.classList.remove("is-active");
+  }
+  if (screenName === "levels") buildLevelGrid();
+  if (screenName === "leaderboard") buildLeaderboard();
+  if (screenName === "settings") syncSettingsUI();
+  if (screenName === "main") refreshMenuHighscore();
+}
+
+function hideOverlay() {
+  if (dom.overlay) dom.overlay.classList.add("is-hidden");
+  for (const key of Object.keys(dom.screens)) {
+    const el = dom.screens[key];
+    if (el) el.classList.remove("is-active");
+  }
+}
+
+/* ==========================================================================
    INPUT HANDLERS
    ========================================================================== */
 
 function setupInputHandlers() {
-  // Keyboard
   window.addEventListener("keydown", (e) => {
     const key = e.code;
     if (GameState.isPlaying()) {
-      if (key === "Escape" || key === "KeyP") {
-        e.preventDefault();
-        pauseGame();
-        return;
-      }
+      if (key === "Escape" || key === "KeyP") { e.preventDefault(); pauseGame(); return; }
       gameState.keys.add(key);
-      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(key)) {
-        e.preventDefault();
-      }
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(key)) e.preventDefault();
     } else if (GameState.isPaused()) {
-      if (key === "Escape" || key === "KeyP") {
-        e.preventDefault();
-        resumeGame();
-        return;
-      }
+      if (key === "Escape" || key === "KeyP") { e.preventDefault(); resumeGame(); return; }
     } else {
-      // Menu navigation
       if (key === "Enter") {
         const activeScreen = dom.screens[appState.currentScreen];
         if (activeScreen) {
@@ -3149,14 +3450,11 @@ function setupInputHandlers() {
       }
     }
   });
-  window.addEventListener("keyup", (e) => {
-    gameState.keys.delete(e.code);
-  });
+  window.addEventListener("keyup", (e) => { gameState.keys.delete(e.code); });
   window.addEventListener("blur", () => {
     gameState.keys.clear();
     if (GameState.isPlaying()) pauseGame();
   });
-  // Menu button clicks
   document.addEventListener("click", (e) => {
     const btn = e.target.closest("[data-action]");
     if (!btn) return;
@@ -3164,7 +3462,6 @@ function setupInputHandlers() {
     if (appState.soundEnabled) AudioEngine.playSfx("click");
     handleMenuAction(action, btn);
   });
-  // Pause button
   if (dom.pauseBtn) {
     dom.pauseBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3173,7 +3470,6 @@ function setupInputHandlers() {
       else if (GameState.isPaused()) resumeGame();
     });
   }
-  // Clear high scores
   if (dom.clearHighscoresBtn) {
     dom.clearHighscoresBtn.addEventListener("click", (e) => {
       e.stopPropagation();
@@ -3184,7 +3480,6 @@ function setupInputHandlers() {
       buildLeaderboard();
     });
   }
-  // Settings sliders
   setupSlider(dom.speedSlider, (v) => { appState.playerSpeed = v; if (dom.speedValueLabel) dom.speedValueLabel.textContent = v + " px/s"; });
   setupSlider(dom.shrinkSlider, (v) => { appState.shrinkSpeed = v; if (dom.shrinkValueLabel) dom.shrinkValueLabel.textContent = v + " px/s per side"; });
   setupSlider(dom.sfxVolumeSlider, (v) => {
@@ -3201,9 +3496,7 @@ function setupInputHandlers() {
 
 function setupSlider(el, onChange) {
   if (!el) return;
-  el.addEventListener("input", () => {
-    onChange(Number(el.value));
-  });
+  el.addEventListener("input", () => { onChange(Number(el.value)); });
 }
 
 function handleMenuAction(action, btn) {
@@ -3227,39 +3520,18 @@ function handleMenuAction(action, btn) {
       showScreen("settings");
       break;
     case "back":
-      if (GameState.isPaused()) {
-        showPauseScreen();
-      } else {
-        showScreen("main");
-      }
+      if (GameState.isPaused()) showPauseScreen();
+      else showScreen("main");
       break;
-    case "resume":
-      resumeGame();
-      break;
-    case "restartlevel":
-      restartLevel();
-      break;
-    case "restartgame":
-      restartGame();
-      break;
-    case "mainmenu":
-      returnToMainMenu();
-      break;
-    case "nextlevel":
-      continueToNextLevel();
-      break;
-    case "confirm-yes":
-      Confirm.answer(true);
-      break;
-    case "confirm-no":
-      Confirm.answer(false);
-      break;
-    case "sound":
-      toggleSound();
-      break;
-    case "music":
-      toggleMusic();
-      break;
+    case "resume": resumeGame(); break;
+    case "restartlevel": restartLevel(); break;
+    case "restartgame": restartGame(); break;
+    case "mainmenu": returnToMainMenu(); break;
+    case "nextlevel": continueToNextLevel(); break;
+    case "confirm-yes": Confirm.answer(true); break;
+    case "confirm-no": Confirm.answer(false); break;
+    case "sound": toggleSound(); break;
+    case "music": toggleMusic(); break;
     case "fps":
       appState.fpsVisible = !appState.fpsVisible;
       if (dom.fpsToggleSettings) dom.fpsToggleSettings.setAttribute("aria-pressed", String(appState.fpsVisible));
@@ -3301,16 +3573,17 @@ function init() {
     cacheDom();
     setupCanvas();
     setupInputHandlers();
+    // Prime progression storage
+    ProgressionStorage.load();
     tracker.highScores = HighScoreStorage.load();
     tracker.bestScore = tracker.highScores.length > 0 ? tracker.highScores[0].score : 0;
     refreshMenuHighscore();
     syncSettingsUI();
-    // Show main menu
     showScreen("main");
     if (dom.hud) dom.hud.classList.add("is-hidden");
     GameState.current = GameStateEnum.MENU;
     if (dom.statusElement) dom.statusElement.textContent = "Ready";
-    console.log("Shrinking Arena — Phase 17 initialized.");
+    console.log("Shrinking Arena — Phase 18 initialized.");
   } catch (err) {
     console.error("Initialization error:", err);
     if (dom.statusElement) dom.statusElement.textContent = "Error: " + err.message;
