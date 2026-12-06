@@ -3,7 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Shrinking Arena — Phase 17</title>
+  <meta name="description" content="Shrinking Arena — a 2D HTML5 Canvas arcade survival game. Survive the collapse across five arenas." />
+  <meta name="theme-color" content="#0f172a" />
+  <title>Shrinking Arena — Phase 19</title>
   <link rel="stylesheet" href="style.css" />
   <script src="script.js" defer></script>
 </head>
@@ -20,6 +22,9 @@
         Your browser does not support HTML5 Canvas.
       </canvas>
 
+      <!-- ============================================================
+           MENU OVERLAY — all menu screens live here
+           ============================================================ -->
       <div id="menuOverlay" class="menu-overlay">
         <canvas id="menuBgCanvas" class="menu-bg-canvas" aria-hidden="true"></canvas>
 
@@ -62,7 +67,7 @@
                 <span class="sound-icon sound-icon--off">🔇</span>
                 <span class="sound-label">Sound On</span>
               </button>
-              <span class="menu-version">v17.0</span>
+              <span class="menu-version">v19.0</span>
             </div>
           </div>
         </div>
@@ -124,6 +129,9 @@
             <div class="info-tip info-tip--warning">
               <strong>Ultimate Arena (Level 5):</strong> 3 collapse waves, rotating spike bars, paired lasers, moving walls, toxic floor, AND enemies. Survive 60 seconds to become ARENA MASTER.
             </div>
+            <div class="info-tip info-tip--info">
+              <strong>Progression:</strong> Complete a level to unlock the next. Best scores and unlocks are saved to your browser (localStorage) — they persist after a refresh.
+            </div>
             <div class="screen-actions">
               <button class="menu-btn menu-btn--back" data-action="back" data-nav>
                 <span class="menu-btn-icon">←</span><span class="menu-btn-label">Back</span>
@@ -178,7 +186,7 @@
                 <button id="warnToggleSettings" class="toggle-switch" data-action="warn" aria-pressed="true"><span class="toggle-knob"></span></button>
               </div>
               <div class="setting-row">
-                <div class="setting-label"><span class="setting-name">Collision Debug</span><span class="setting-desc">Show hitboxes and spatial grid</span></div>
+                <div class="setting-label"><span class="setting-name">Collision Debug</span><span class="setting-desc">Show hitboxes and diagnostics overlay</span></div>
                 <button id="debugToggleSettings" class="toggle-switch" data-action="debug" aria-pressed="false"><span class="toggle-knob"></span></button>
               </div>
             </div>
@@ -333,6 +341,9 @@
         </div>
       </div>
 
+      <!-- ============================================================
+           IN-GAME HUD
+           ============================================================ -->
       <div id="gameHud" class="game-hud is-hidden">
         <div class="hud-row">
           <div class="hud-item hud-item--level" id="hudLevelItem">
@@ -423,6 +434,9 @@
         </div>
       </div>
 
+      <!-- ============================================================
+           BANNERS & FLASHES
+           ============================================================ -->
       <div id="tutorialBanner" class="tutorial-banner is-hidden" aria-live="polite">
         <div class="tutorial-icon" id="tutorialIcon">🎓</div>
         <div class="tutorial-text">
@@ -442,6 +456,12 @@
         <span class="danger-banner-icon">⚠</span>
         <span class="danger-banner-text">DANGER — ARENA SPEEDING UP</span>
       </div>
+
+      <!-- ============================================================
+           PHASE 19 — Diagnostics overlay (toggled via Collision Debug)
+           Populated each frame by updateDebugPanel().
+           ============================================================ -->
+      <div id="debugPanel" class="debug-panel is-hidden" aria-hidden="true"></div>
     </section>
   </main>
 </body>
